@@ -46,6 +46,7 @@ interface SharedMediaSearchSourceInterface
         int $offset,
         int $limit,
         string $sortBy,
-        string $sortDir
+        string $sortDir,
+        bool $includeTotal = true
     ): array;
 }

@@ -45,11 +45,13 @@ class AssetSearchBuilder
      * Full subtree load keeps page-1 totals and later pages consistent when paginating in memory.
      */
     private const FALLBACK_CHILDREN_LIMIT = 0;
-    /**
-     * ponytail: Generis fallback loads every label/scoped row, then MIME/ACL/sort, then paginates in memory.
-     * Upgrade path: push filters into SQL or indexed gateway when libraries outgrow batch scans.
-     */
     private const SHARED_MEDIA_GENERIS_BATCH_SIZE = 200;
+
+    /**
+     * Extra scoped SQL round-trips when ACL drops rows from an otherwise full ontology page.
+     */
+    private const SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS = 10;
+
     private const SORT_LOCATION = 'location';
     private const SORT_UPDATED_AT = 'updatedAt';
 
@@ -174,10 +176,15 @@ class AssetSearchBuilder
         AssetSearchQuery $search,
         SharedMediaSearchSourceInterface $mediaSource
     ): array {
-        $page = $search->getPage();
-        $pageSize = $search->getPageSize();
         $scopeClassUri = $mediaSource->resolveScopeClassUri($search->getParentLink());
         $queryString = trim($search->getQuery());
+
+        if ($queryString === '' && $this->sharedMediaBrowseUsesSqlPagination($search)) {
+            return $this->searchSharedMediaBrowseViaScopedSql($search, $mediaSource, $scopeClassUri);
+        }
+
+        $page = $search->getPage();
+        $pageSize = $search->getPageSize();
 
         $rows = $this->collectSharedMediaGenerisRows($search, $mediaSource, $scopeClassUri, $queryString);
         $items = $this->hydrateSharedMediaRows($rows, $search, $mediaSource);
@@ -195,6 +202,104 @@ class AssetSearchBuilder
             'page' => $page,
             'pageSize' => $pageSize,
             'truncated' => false,
+            'includesSubfolders' => true,
+        ];
+    }
+
+    private function sharedMediaBrowseUsesSqlPagination(AssetSearchQuery $search): bool
+    {
+        return $search->getSortBy() === AssetSearchQuery::SORT_LABEL;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function searchSharedMediaBrowseViaScopedSql(
+        AssetSearchQuery $search,
+        SharedMediaSearchSourceInterface $mediaSource,
+        string $scopeClassUri
+    ): array {
+        $page = max(1, $search->getPage());
+        $pageSize = max(1, $search->getPageSize());
+        $sortBy = $search->getSortBy();
+        $sortDir = $search->getSortDir();
+
+        return $this->searchSharedMediaBrowseSingleSqlPage(
+            $search,
+            $mediaSource,
+            $scopeClassUri,
+            $page,
+            $pageSize,
+            $sortBy,
+            $sortDir
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function searchSharedMediaBrowseSingleSqlPage(
+        AssetSearchQuery $search,
+        SharedMediaSearchSourceInterface $mediaSource,
+        string $scopeClassUri,
+        int $page,
+        int $pageSize,
+        string $sortBy,
+        string $sortDir
+    ): array {
+        $sqlOffset = ($page - 1) * $pageSize;
+        $items = [];
+        $total = 0;
+        $round = 0;
+        $exhausted = false;
+
+        while (count($items) < $pageSize && $round < self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS && !$exhausted) {
+            $round++;
+            $need = $pageSize - count($items);
+
+            $scoped = $mediaSource->searchScopedMediaInstances(
+                $scopeClassUri,
+                $search->getFilter(),
+                $sqlOffset,
+                $need,
+                $sortBy,
+                $sortDir,
+                $total === 0
+            );
+
+            if ($total === 0) {
+                $total = (int)($scoped['total'] ?? 0);
+            }
+
+            $batch = $scoped['rows'] ?? [];
+            if ($batch === []) {
+                $exhausted = true;
+                break;
+            }
+
+            $batchItems = $this->hydrateSharedMediaRows($batch, $search, $mediaSource);
+            foreach ($this->filterReadableAssets($batchItems, $search) as $item) {
+                $items[] = $item;
+                if (count($items) >= $pageSize) {
+                    break;
+                }
+            }
+
+            $sqlOffset += count($batch);
+            if (count($batch) < $need) {
+                $exhausted = true;
+            }
+        }
+
+        $maxPage = max(1, (int)ceil($total / $pageSize) ?: 1);
+        $page = min($page, $maxPage);
+
+        return [
+            'items' => array_values(array_slice($items, 0, $pageSize)),
+            'total' => $total,
+            'page' => $page,
+            'pageSize' => $pageSize,
+            'truncated' => $round >= self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS && count($items) < $pageSize,
             'includesSubfolders' => true,
         ];
     }
@@ -220,7 +325,8 @@ class AssetSearchBuilder
                     $offset,
                     $batchSize,
                     $search->getSortBy(),
-                    $search->getSortDir()
+                    $search->getSortDir(),
+                    $offset === 0
                 );
                 $batch = $scoped['rows'] ?? [];
                 if ($batch === []) {

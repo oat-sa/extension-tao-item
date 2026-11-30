@@ -72,14 +72,27 @@ class SharedMediaSearchSourceDouble implements SharedMediaSearchSourceInterface,
         return 'http://www.tao.lu/Ontologies/TAOMedia.rdf#Media';
     }
 
+    /** @var list<array{offset: int, limit: int, includeTotal: bool}> */
+    public $searchScopedMediaInstancesCalls = [];
+
     public function searchScopedMediaInstances(
         string $scopeClassUri,
         array $mimeFilters,
         int $offset,
         int $limit,
         string $sortBy,
-        string $sortDir
+        string $sortDir,
+        bool $includeTotal = true
     ): array {
+        $this->searchScopedMediaInstancesCalls[] = [
+            'offset' => $offset,
+            'limit' => $limit,
+            'includeTotal' => $includeTotal,
+            'mimeFilters' => $mimeFilters,
+            'sortBy' => $sortBy,
+            'sortDir' => $sortDir,
+        ];
+
         return $this->searchScopedMediaInstancesResult;
     }
 
@@ -204,9 +217,100 @@ class AssetSearchBuilderTest extends TestCase
                 ->setPageSize(15)
         );
 
-        $this->assertSame(0, $result['total']);
+        $this->assertSame(42, $result['total']);
         $this->assertSame([], $result['items']);
         $this->assertTrue($result['includesSubfolders']);
+        $this->assertCount(1, $mediaSource->searchScopedMediaInstancesCalls);
+        $this->assertSame(0, $mediaSource->searchScopedMediaInstancesCalls[0]['offset']);
+        $this->assertSame(15, $mediaSource->searchScopedMediaInstancesCalls[0]['limit']);
+        $this->assertTrue($mediaSource->searchScopedMediaInstancesCalls[0]['includeTotal']);
+    }
+
+    public function testSharedMediaBrowseListingUsesSqlPaginationForLaterPages(): void
+    {
+        $mediaSource = new SharedMediaSearchSourceDouble();
+        $mediaSource->searchScopedMediaInstancesResult = [
+            'rows' => [
+                ['id' => 'http://example/media/item-16', 'label' => 'stimulus-16'],
+            ],
+            'total' => 30,
+        ];
+        $mediaSource->getFileInfoHandler = static function (string $link): array {
+            return [
+                'name' => basename($link),
+                'label' => basename($link),
+                'uri' => $link,
+                'mime' => 'application/qti+xml',
+            ];
+        };
+
+        $mediaAsset = $this->createMock(MediaAsset::class);
+        $mediaAsset->method('getMediaSource')->willReturn($mediaSource);
+        $mediaAsset->method('getMediaIdentifier')->willReturn('/');
+
+        $this->subject = new AssetSearchBuilder(null, null, $this->createUpdatedAtResolverStub());
+
+        $result = $this->subject->search(
+            (new AssetSearchQuery($mediaAsset, 'item-uri', 'en-US', ['application/qti+xml']))
+                ->setQuery('')
+                ->setSortBy(AssetSearchQuery::SORT_LABEL)
+                ->setPage(2)
+                ->setPageSize(15)
+        );
+
+        $this->assertSame(30, $result['total']);
+        $this->assertCount(1, $result['items']);
+        $this->assertSame('item-16', $result['items'][0]['name']);
+        $this->assertCount(1, $mediaSource->searchScopedMediaInstancesCalls);
+        $this->assertSame(15, $mediaSource->searchScopedMediaInstancesCalls[0]['offset']);
+        $this->assertSame(15, $mediaSource->searchScopedMediaInstancesCalls[0]['limit']);
+    }
+
+    public function testSharedMediaBrowseWithListingAclUsesSqlPageNotFullScan(): void
+    {
+        $permissionChecker = $this->createMock(PermissionCheckerInterface::class);
+        $permissionChecker->method('hasReadAccess')->willReturn(true);
+        $actionAccessControl = $this->createMock(ActionAccessControl::class);
+        $actionAccessControl->method('contextHasReadAccess')->willReturn(true);
+
+        $mediaSource = new SharedMediaSearchSourceDouble();
+        $mediaSource->searchScopedMediaInstancesResult = [
+            'rows' => [
+                ['id' => 'http://example/media/readable', 'label' => 'stimulus'],
+            ],
+            'total' => 25,
+        ];
+        $mediaSource->getFileInfoHandler = static function (string $link): array {
+            return [
+                'name' => 'stimulus',
+                'label' => 'stimulus',
+                'uri' => $link,
+                'mime' => 'application/qti+xml',
+            ];
+        };
+
+        $mediaAsset = $this->createMock(MediaAsset::class);
+        $mediaAsset->method('getMediaSource')->willReturn($mediaSource);
+        $mediaAsset->method('getMediaIdentifier')->willReturn('/');
+
+        $this->subject = new AssetSearchBuilder(
+            null,
+            new AssetListingReadAccessChecker($permissionChecker, $actionAccessControl),
+            $this->createUpdatedAtResolverStub()
+        );
+
+        $result = $this->subject->search(
+            (new AssetSearchQuery($mediaAsset, 'item-uri', 'en-US', ['application/qti+xml']))
+                ->setQuery('')
+                ->setPage(2)
+                ->setPageSize(11)
+        );
+
+        $this->assertSame(25, $result['total']);
+        $this->assertCount(1, $result['items']);
+        $this->assertCount(1, $mediaSource->searchScopedMediaInstancesCalls);
+        $this->assertSame(11, $mediaSource->searchScopedMediaInstancesCalls[0]['offset']);
+        $this->assertSame(11, $mediaSource->searchScopedMediaInstancesCalls[0]['limit']);
     }
 
     public function testSharedMediaBrowseListingPassesParentLinkToScopeResolver(): void
