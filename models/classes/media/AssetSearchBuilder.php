@@ -180,6 +180,10 @@ class AssetSearchBuilder
         $queryString = trim($search->getQuery());
 
         $rows = $this->collectSharedMediaGenerisRows($search, $mediaSource, $scopeClassUri, $queryString);
+        if ($queryString === '' && $search->getSortBy() === AssetSearchQuery::SORT_LABEL) {
+            return $this->searchSharedMediaLabelPage($rows, $search, $mediaSource);
+        }
+
         $items = $this->hydrateSharedMediaRows($rows, $search, $mediaSource);
         $items = $this->filterReadableAssets($items, $search);
         $items = $this->sortItems($items, $search->getSortBy(), $search->getSortDir());
@@ -220,7 +224,8 @@ class AssetSearchBuilder
                     $offset,
                     $batchSize,
                     $search->getSortBy(),
-                    $search->getSortDir()
+                    $search->getSortDir(),
+                    false
                 );
                 $batch = $scoped['rows'] ?? [];
                 if ($batch === []) {
@@ -273,6 +278,59 @@ class AssetSearchBuilder
         }
 
         return $rows;
+    }
+
+    /**
+     * @param array<int, array{id?: string, label?: string}> $rows
+     * @return array<string, mixed>
+     */
+    private function searchSharedMediaLabelPage(
+        array $rows,
+        AssetSearchQuery $search,
+        SharedMediaSearchSourceInterface $mediaSource
+    ): array {
+        $candidates = [];
+        foreach ($rows as $row) {
+            if (empty($row['id'])) {
+                continue;
+            }
+            $id = (string)$row['id'];
+            $candidates[] = [
+                'id' => $id,
+                'uri' => $id,
+                'label' => (string)($row['label'] ?? ''),
+            ];
+        }
+
+        $candidates = $this->filterReadableAssets($candidates, $search);
+        $candidates = $this->sortItems($candidates, $search->getSortBy(), $search->getSortDir());
+        $total = count($candidates);
+        $pageSize = $search->getPageSize();
+        $maxPage = max(1, (int)ceil($total / $pageSize) ?: 1);
+        $page = min($search->getPage(), $maxPage);
+        $offset = ($page - 1) * $pageSize;
+        $pageRows = array_slice($candidates, $offset, $pageSize);
+        $items = $this->hydrateSharedMediaRows($pageRows, $search, $mediaSource);
+
+        if (count($items) !== count($pageRows)) {
+            $items = $this->hydrateSharedMediaRows($rows, $search, $mediaSource);
+            $items = $this->filterReadableAssets($items, $search);
+            $items = $this->sortItems($items, $search->getSortBy(), $search->getSortDir());
+            $total = count($items);
+            $maxPage = max(1, (int)ceil($total / $pageSize) ?: 1);
+            $page = min($search->getPage(), $maxPage);
+            $offset = ($page - 1) * $pageSize;
+            $items = array_slice($items, $offset, $pageSize);
+        }
+
+        return [
+            'items' => array_values($items),
+            'total' => $total,
+            'page' => $page,
+            'pageSize' => $pageSize,
+            'truncated' => false,
+            'includesSubfolders' => true,
+        ];
     }
 
     /**
