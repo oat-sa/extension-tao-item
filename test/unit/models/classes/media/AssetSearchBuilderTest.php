@@ -482,6 +482,66 @@ class AssetSearchBuilderTest extends TestCase
         $this->assertFalse($result['truncated']);
     }
 
+    public function testSharedMediaBrowseAclCanReachPageBeyondPageFillScanCap(): void
+    {
+        $permissionChecker = $this->createMock(PermissionCheckerInterface::class);
+        $permissionChecker->method('hasReadAccess')->willReturn(true);
+        $actionAccessControl = $this->createMock(ActionAccessControl::class);
+        $actionAccessControl->method('contextHasReadAccess')->willReturn(true);
+
+        $allRows = [];
+        for ($i = 0; $i < 2100; $i++) {
+            $allRows[] = ['id' => 'http://example/media/item-' . $i, 'label' => 'item-' . $i];
+        }
+
+        $mediaSource = new SharedMediaSearchSourceDouble();
+        $mediaSource->searchScopedMediaInstancesHandler = static function (
+            string $scopeClassUri,
+            array $mimeFilters,
+            int $offset,
+            int $limit,
+            string $sortBy,
+            string $sortDir,
+            bool $includeTotal
+        ) use ($allRows): array {
+            return [
+                'rows' => array_slice($allRows, $offset, $limit),
+                'total' => $includeTotal ? count($allRows) : 0,
+            ];
+        };
+        $mediaSource->getFileInfoHandler = static function (string $link): array {
+            return [
+                'name' => basename($link),
+                'label' => basename($link),
+                'uri' => $link,
+                'mime' => 'application/qti+xml',
+            ];
+        };
+
+        $mediaAsset = $this->createMock(MediaAsset::class);
+        $mediaAsset->method('getMediaSource')->willReturn($mediaSource);
+        $mediaAsset->method('getMediaIdentifier')->willReturn('/');
+
+        $builder = new AssetSearchBuilder(
+            null,
+            new AssetListingReadAccessChecker($permissionChecker, $actionAccessControl),
+            $this->createUpdatedAtResolverStub()
+        );
+
+        $result = $builder->search(
+            (new AssetSearchQuery($mediaAsset, 'item-uri', 'en-US', ['application/qti+xml']))
+                ->setQuery('')
+                ->setPage(201)
+                ->setPageSize(10)
+        );
+
+        $this->assertCount(10, $result['items']);
+        $this->assertSame('item-2000', $result['items'][0]['name']);
+        $this->assertSame('item-2009', $result['items'][9]['name']);
+        $this->assertSame(2100, $result['total']);
+        $this->assertFalse($result['truncated']);
+    }
+
     public function testSharedMediaBrowseAclPagesDoNotOverlapReadableRows(): void
     {
         $hydratedRows = 0;

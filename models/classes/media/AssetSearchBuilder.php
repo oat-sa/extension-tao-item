@@ -55,7 +55,7 @@ class AssetSearchBuilder
      */
     private const SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS = 10;
 
-    /** Hard stop on ACL skip-and-fill traversal (aligned with indexed gateway scan cap). */
+    /** Hard stop while filling an ACL-filtered page after skipping earlier readable rows. */
     private const SHARED_MEDIA_BROWSE_MAX_SCANNED = 2000;
 
     private const SORT_LOCATION = 'location';
@@ -278,14 +278,18 @@ class AssetSearchBuilder
         $sqlTotal = $sqlTotalHint;
         $readableSeen = 0;
         $round = 0;
-        $scannedInstances = 0;
-        $traversalTruncated = false;
+        $pageFillScanned = 0;
+        $pageFillStarted = !$paginateAfterAcl || $targetSkip === 0;
+        $pageFillTruncated = false;
         $exhausted = false;
 
         while (count($items) < $pageSize && !$exhausted) {
             if ($paginateAfterAcl) {
-                if ($scannedInstances >= self::SHARED_MEDIA_BROWSE_MAX_SCANNED) {
-                    $traversalTruncated = true;
+                if (!$pageFillStarted && $skippedReadable >= $targetSkip) {
+                    $pageFillStarted = true;
+                }
+                if ($pageFillStarted && $pageFillScanned >= self::SHARED_MEDIA_BROWSE_MAX_SCANNED) {
+                    $pageFillTruncated = true;
                     break;
                 }
             } else {
@@ -296,10 +300,12 @@ class AssetSearchBuilder
             }
 
             $need = $paginateAfterAcl
-                ? min(
-                    self::SHARED_MEDIA_GENERIS_BATCH_SIZE,
-                    self::SHARED_MEDIA_BROWSE_MAX_SCANNED - $scannedInstances
-                )
+                ? ($pageFillStarted
+                    ? min(
+                        self::SHARED_MEDIA_GENERIS_BATCH_SIZE,
+                        self::SHARED_MEDIA_BROWSE_MAX_SCANNED - $pageFillScanned
+                    )
+                    : self::SHARED_MEDIA_GENERIS_BATCH_SIZE)
                 : ($pageSize - count($items));
 
             $scoped = $mediaSource->searchScopedMediaInstances(
@@ -352,7 +358,9 @@ class AssetSearchBuilder
             }
 
             $sqlOffset += count($batch);
-            $scannedInstances += count($batch);
+            if ($paginateAfterAcl && $pageFillStarted) {
+                $pageFillScanned += count($batch);
+            }
             if ($paginateAfterAcl) {
                 if ($sqlTotal > 0 && $sqlOffset >= $sqlTotal) {
                     $exhausted = true;
@@ -408,7 +416,7 @@ class AssetSearchBuilder
                 (!$paginateAfterAcl
                     && $round > self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS
                     && count($items) < $pageSize)
-                || ($paginateAfterAcl && $traversalTruncated)
+                || ($paginateAfterAcl && $pageFillTruncated)
             ),
             'includesSubfolders' => true,
         ];
