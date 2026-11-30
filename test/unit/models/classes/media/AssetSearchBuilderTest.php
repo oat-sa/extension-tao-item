@@ -411,8 +411,80 @@ class AssetSearchBuilderTest extends TestCase
         $this->assertLessThanOrEqual(2, count($mediaSource->searchScopedMediaInstancesCalls));
     }
 
+    public function testSharedMediaBrowseAclSkipTraversalIsNotCappedByPageFillRounds(): void
+    {
+        $aclChecks = [];
+        $permissionChecker = $this->createMock(PermissionCheckerInterface::class);
+        $permissionChecker->method('hasReadAccess')->willReturnCallback(
+            static function (string $uri) use (&$aclChecks): bool {
+                $aclChecks[$uri] = ($aclChecks[$uri] ?? 0) + 1;
+
+                return true;
+            }
+        );
+        $actionAccessControl = $this->createMock(ActionAccessControl::class);
+        $actionAccessControl->method('contextHasReadAccess')->willReturn(true);
+
+        $allRows = [];
+        for ($i = 0; $i < 200; $i++) {
+            $allRows[] = ['id' => 'http://example/media/item-' . $i, 'label' => 'item-' . $i];
+        }
+
+        $mediaSource = new SharedMediaSearchSourceDouble();
+        $mediaSource->searchScopedMediaInstancesHandler = static function (
+            string $scopeClassUri,
+            array $mimeFilters,
+            int $offset,
+            int $limit,
+            string $sortBy,
+            string $sortDir,
+            bool $includeTotal
+        ) use ($allRows): array {
+            $batchLimit = min($limit, 5);
+
+            return [
+                'rows' => array_slice($allRows, $offset, $batchLimit),
+                'total' => $includeTotal ? count($allRows) : 0,
+            ];
+        };
+        $mediaSource->getFileInfoHandler = static function (string $link): array {
+            return [
+                'name' => basename($link),
+                'label' => basename($link),
+                'uri' => $link,
+                'mime' => 'application/qti+xml',
+            ];
+        };
+
+        $mediaAsset = $this->createMock(MediaAsset::class);
+        $mediaAsset->method('getMediaSource')->willReturn($mediaSource);
+        $mediaAsset->method('getMediaIdentifier')->willReturn('/');
+
+        $builder = new AssetSearchBuilder(
+            null,
+            new AssetListingReadAccessChecker($permissionChecker, $actionAccessControl),
+            $this->createUpdatedAtResolverStub()
+        );
+
+        $result = $builder->search(
+            (new AssetSearchQuery($mediaAsset, 'item-uri', 'en-US', ['application/qti+xml']))
+                ->setQuery('')
+                ->setPage(15)
+                ->setPageSize(5)
+        );
+
+        $this->assertCount(5, $result['items']);
+        $this->assertSame('item-70', $result['items'][0]['name']);
+        $this->assertSame(200, $result['total']);
+        $this->assertCount(200, $aclChecks);
+        $this->assertSame([1], array_values(array_unique($aclChecks)));
+        $this->assertGreaterThan(10, count($mediaSource->searchScopedMediaInstancesCalls));
+        $this->assertFalse($result['truncated']);
+    }
+
     public function testSharedMediaBrowseAclPagesDoNotOverlapReadableRows(): void
     {
+        $hydratedRows = 0;
         $permissionChecker = $this->createMock(PermissionCheckerInterface::class);
         $permissionChecker->method('hasReadAccess')->willReturnCallback(
             static function (string $uri): bool {
@@ -446,7 +518,9 @@ class AssetSearchBuilderTest extends TestCase
                 'total' => $includeTotal ? count($allRows) : 0,
             ];
         };
-        $mediaSource->getFileInfoHandler = static function (string $link): array {
+        $mediaSource->getFileInfoHandler = static function (string $link) use (&$hydratedRows): array {
+            $hydratedRows++;
+
             return [
                 'name' => basename($link),
                 'label' => basename($link),
@@ -481,6 +555,7 @@ class AssetSearchBuilderTest extends TestCase
         $this->assertSame('http://example/media/item-6', $pageTwoUris[0]);
         $this->assertSame(28, $pageOne['total']);
         $this->assertSame(28, $pageTwo['total']);
+        $this->assertSame(56, $hydratedRows);
     }
 
     public function testSharedMediaBrowseListingPassesParentLinkToScopeResolver(): void

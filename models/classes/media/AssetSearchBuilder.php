@@ -55,6 +55,9 @@ class AssetSearchBuilder
      */
     private const SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS = 10;
 
+    /** Hard stop on ACL skip-and-fill traversal (aligned with indexed gateway scan cap). */
+    private const SHARED_MEDIA_BROWSE_MAX_SCANNED = 2000;
+
     private const SORT_LOCATION = 'location';
     private const SORT_UPDATED_AT = 'updatedAt';
 
@@ -271,15 +274,32 @@ class AssetSearchBuilder
         $skippedReadable = 0;
         $sqlOffset = $paginateAfterAcl ? 0 : ($page - 1) * $pageSize;
         $items = [];
+        $readabilityCache = [];
         $sqlTotal = $sqlTotalHint;
         $readableSeen = 0;
         $round = 0;
+        $scannedInstances = 0;
+        $traversalTruncated = false;
         $exhausted = false;
 
-        while (count($items) < $pageSize && $round < self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS && !$exhausted) {
-            $round++;
+        while (count($items) < $pageSize && !$exhausted) {
+            if ($paginateAfterAcl) {
+                if ($scannedInstances >= self::SHARED_MEDIA_BROWSE_MAX_SCANNED) {
+                    $traversalTruncated = true;
+                    break;
+                }
+            } else {
+                $round++;
+                if ($round > self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS) {
+                    break;
+                }
+            }
+
             $need = $paginateAfterAcl
-                ? self::SHARED_MEDIA_GENERIS_BATCH_SIZE
+                ? min(
+                    self::SHARED_MEDIA_GENERIS_BATCH_SIZE,
+                    self::SHARED_MEDIA_BROWSE_MAX_SCANNED - $scannedInstances
+                )
                 : ($pageSize - count($items));
 
             $scoped = $mediaSource->searchScopedMediaInstances(
@@ -302,16 +322,21 @@ class AssetSearchBuilder
                 break;
             }
 
+            $rowsToHydrate = $batch;
             if ($paginateAfterAcl) {
+                $rowsToHydrate = [];
                 foreach ($batch as $row) {
-                    if (is_array($row) && $this->isReadableSharedMediaScopeRow($search, $row)) {
-                        $readableSeen++;
+                    if (is_array($row)) {
+                        if ($this->isReadableSharedMediaScopeRow($search, $row, $readabilityCache)) {
+                            $readableSeen++;
+                            $rowsToHydrate[] = $row;
+                        }
                     }
                 }
             }
 
-            $batchItems = $this->hydrateSharedMediaRows($batch, $search, $mediaSource);
-            foreach ($this->filterReadableAssets($batchItems, $search) as $item) {
+            $batchItems = $this->hydrateSharedMediaRows($rowsToHydrate, $search, $mediaSource);
+            foreach ($this->filterReadableAssets($batchItems, $search, $readabilityCache) as $item) {
                 if ($paginateAfterAcl) {
                     if ($skippedReadable < $targetSkip) {
                         $skippedReadable++;
@@ -327,7 +352,14 @@ class AssetSearchBuilder
             }
 
             $sqlOffset += count($batch);
-            if (count($batch) < $need) {
+            $scannedInstances += count($batch);
+            if ($paginateAfterAcl) {
+                if ($sqlTotal > 0 && $sqlOffset >= $sqlTotal) {
+                    $exhausted = true;
+                } elseif ($sqlTotal === 0 && count($batch) < $need) {
+                    $exhausted = true;
+                }
+            } elseif (count($batch) < $need) {
                 $exhausted = true;
             }
 
@@ -345,7 +377,9 @@ class AssetSearchBuilder
                     $scopeClassUri,
                     $sortBy,
                     $sortDir,
-                    $sqlOffset
+                    $sqlOffset,
+                    $sqlTotal,
+                    $readabilityCache
                 );
             }
         } else {
@@ -370,7 +404,12 @@ class AssetSearchBuilder
             'total' => $total,
             'page' => $reportedPage,
             'pageSize' => $pageSize,
-            'truncated' => $round >= self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS && count($items) < $pageSize,
+            'truncated' => (
+                (!$paginateAfterAcl
+                    && $round > self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS
+                    && count($items) < $pageSize)
+                || ($paginateAfterAcl && $traversalTruncated)
+            ),
             'includesSubfolders' => true,
         ];
     }
@@ -401,12 +440,13 @@ class AssetSearchBuilder
         string $scopeClassUri,
         string $sortBy,
         string $sortDir,
-        int $sqlOffset
+        int $sqlOffset,
+        int $sqlTotal,
+        array &$readabilityCache
     ): int {
         $readable = 0;
-        $exhausted = false;
 
-        while (!$exhausted) {
+        while (true) {
             $scoped = $mediaSource->searchScopedMediaInstances(
                 $scopeClassUri,
                 $search->getFilter(),
@@ -426,14 +466,14 @@ class AssetSearchBuilder
                 if (!is_array($row)) {
                     continue;
                 }
-                if ($this->isReadableSharedMediaScopeRow($search, $row)) {
+                if ($this->isReadableSharedMediaScopeRow($search, $row, $readabilityCache)) {
                     $readable++;
                 }
             }
 
             $sqlOffset += count($batch);
-            if (count($batch) < self::SHARED_MEDIA_GENERIS_BATCH_SIZE) {
-                $exhausted = true;
+            if ($sqlTotal > 0 && $sqlOffset >= $sqlTotal) {
+                break;
             }
         }
 
@@ -443,8 +483,11 @@ class AssetSearchBuilder
     /**
      * @param array{id?: string, label?: string} $row
      */
-    private function isReadableSharedMediaScopeRow(AssetSearchQuery $search, array $row): bool
-    {
+    private function isReadableSharedMediaScopeRow(
+        AssetSearchQuery $search,
+        array $row,
+        array &$readabilityCache
+    ): bool {
         if ($this->listingReadAccessChecker === null) {
             return true;
         }
@@ -458,11 +501,39 @@ class AssetSearchBuilder
             return false;
         }
 
-        return $this->listingReadAccessChecker->canReadListedAsset(
+        $cacheKey = $this->getListingAclCacheKey($browser, $row);
+        if ($cacheKey !== null && array_key_exists($cacheKey, $readabilityCache)) {
+            return $readabilityCache[$cacheKey];
+        }
+
+        $isReadable = $this->listingReadAccessChecker->canReadListedAsset(
             $browser,
             ['uri' => $this->toListingAccessUri($browser, (string)$row['id'])],
             $search->getItemUri()
         );
+
+        if ($cacheKey !== null) {
+            $readabilityCache[$cacheKey] = $isReadable;
+        }
+
+        return $isReadable;
+    }
+
+    /**
+     * @param array<string, mixed> $assetRow
+     */
+    private function getListingAclCacheKey(MediaBrowser $mediaSource, array $assetRow): ?string
+    {
+        $identifier = (string)($assetRow['id'] ?? $assetRow['uri'] ?? '');
+        if ($identifier === '') {
+            return null;
+        }
+
+        if ($mediaSource instanceof MediaSource && strpos($identifier, MediaSource::SCHEME_NAME) === 0) {
+            return tao_helpers_Uri::decode(substr($identifier, strlen(MediaSource::SCHEME_NAME)));
+        }
+
+        return $identifier;
     }
 
     private function toListingAccessUri(MediaBrowser $mediaSource, string $resourceUri): string
@@ -611,8 +682,11 @@ class AssetSearchBuilder
      * @param array<int, array> $items
      * @return array<int, array>
      */
-    private function filterReadableAssets(array $items, AssetSearchQuery $search): array
-    {
+    private function filterReadableAssets(
+        array $items,
+        AssetSearchQuery $search,
+        ?array &$readabilityCache = null
+    ): array {
         if ($this->listingReadAccessChecker === null) {
             return $items;
         }
@@ -623,8 +697,26 @@ class AssetSearchBuilder
         return array_values(
             array_filter(
                 $items,
-                function (array $item) use ($mediaSource, $itemUri): bool {
-                    return $this->listingReadAccessChecker->canReadListedAsset($mediaSource, $item, $itemUri);
+                function (array $item) use ($mediaSource, $itemUri, &$readabilityCache): bool {
+                    $cacheKey = $this->getListingAclCacheKey($mediaSource, $item);
+                    if (
+                        $readabilityCache !== null
+                        && $cacheKey !== null
+                        && array_key_exists($cacheKey, $readabilityCache)
+                    ) {
+                        return $readabilityCache[$cacheKey];
+                    }
+
+                    $isReadable = $this->listingReadAccessChecker->canReadListedAsset(
+                        $mediaSource,
+                        $item,
+                        $itemUri
+                    );
+                    if ($readabilityCache !== null && $cacheKey !== null) {
+                        $readabilityCache[$cacheKey] = $isReadable;
+                    }
+
+                    return $isReadable;
                 }
             )
         );
