@@ -36,6 +36,7 @@ interface SharedMediaSearchSourceInterface
 
     /**
      * Recursive scoped instance query (browse-style empty text search).
+     * Rows must be hydration-eligible before offset/limit are applied.
      *
      * @param string[] $mimeFilters
      * @return array{rows: array<int, array{id: string, label: string}>, total: int}
@@ -46,6 +47,7 @@ interface SharedMediaSearchSourceInterface
         int $offset,
         int $limit,
         string $sortBy,
-        string $sortDir
+        string $sortDir,
+        bool $includeTotal = true
     ): array;
 }
