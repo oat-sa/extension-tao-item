@@ -23,9 +23,12 @@ declare(strict_types=1);
 namespace oat\taoItems\model\media;
 
 use oat\tao\model\accessControl\AccessControlEnablerInterface;
+use oat\tao\model\media\MediaBrowser;
 use oat\tao\model\media\MediaManagement;
 use oat\tao\model\search\ResultSet;
 use oat\tao\model\search\Search;
+use oat\taoMediaManager\model\MediaSource;
+use tao_helpers_Uri;
 use tao_models_classes_FileNotFoundException;
 
 /**
@@ -247,15 +250,37 @@ class AssetSearchBuilder
         string $sortBy,
         string $sortDir
     ): array {
-        $sqlOffset = ($page - 1) * $pageSize;
+        $requestedPage = max(1, $page);
+        $pageSize = max(1, $pageSize);
+        $sqlTotalHint = $this->probeSharedMediaScopeTotal(
+            $mediaSource,
+            $scopeClassUri,
+            $search,
+            $sortBy,
+            $sortDir
+        );
+        if ($sqlTotalHint > 0) {
+            $hintMaxPage = max(1, (int)ceil($sqlTotalHint / $pageSize) ?: 1);
+            $page = min($requestedPage, $hintMaxPage);
+        } else {
+            $page = $requestedPage;
+        }
+
+        $paginateAfterAcl = $this->listingReadAccessChecker !== null;
+        $targetSkip = ($page - 1) * $pageSize;
+        $skippedReadable = 0;
+        $sqlOffset = $paginateAfterAcl ? 0 : ($page - 1) * $pageSize;
         $items = [];
-        $total = 0;
+        $sqlTotal = $sqlTotalHint;
+        $readableSeen = 0;
         $round = 0;
         $exhausted = false;
 
         while (count($items) < $pageSize && $round < self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS && !$exhausted) {
             $round++;
-            $need = $pageSize - count($items);
+            $need = $paginateAfterAcl
+                ? self::SHARED_MEDIA_GENERIS_BATCH_SIZE
+                : ($pageSize - count($items));
 
             $scoped = $mediaSource->searchScopedMediaInstances(
                 $scopeClassUri,
@@ -264,11 +289,11 @@ class AssetSearchBuilder
                 $need,
                 $sortBy,
                 $sortDir,
-                $total === 0
+                $sqlTotal === 0
             );
 
-            if ($total === 0) {
-                $total = (int)($scoped['total'] ?? 0);
+            if ($sqlTotal === 0) {
+                $sqlTotal = (int)($scoped['total'] ?? 0);
             }
 
             $batch = $scoped['rows'] ?? [];
@@ -277,8 +302,24 @@ class AssetSearchBuilder
                 break;
             }
 
+            if ($paginateAfterAcl) {
+                foreach ($batch as $row) {
+                    if (is_array($row) && $this->isReadableSharedMediaScopeRow($search, $row)) {
+                        $readableSeen++;
+                    }
+                }
+            }
+
             $batchItems = $this->hydrateSharedMediaRows($batch, $search, $mediaSource);
             foreach ($this->filterReadableAssets($batchItems, $search) as $item) {
+                if ($paginateAfterAcl) {
+                    if ($skippedReadable < $targetSkip) {
+                        $skippedReadable++;
+
+                        continue;
+                    }
+                }
+
                 $items[] = $item;
                 if (count($items) >= $pageSize) {
                     break;
@@ -289,19 +330,148 @@ class AssetSearchBuilder
             if (count($batch) < $need) {
                 $exhausted = true;
             }
+
+            if (count($items) >= $pageSize) {
+                break;
+            }
         }
 
-        $maxPage = max(1, (int)ceil($total / $pageSize) ?: 1);
-        $page = min($page, $maxPage);
+        if ($paginateAfterAcl) {
+            $total = $readableSeen;
+            if (!$exhausted) {
+                $total += $this->countReadableSharedMediaScopeRows(
+                    $search,
+                    $mediaSource,
+                    $scopeClassUri,
+                    $sortBy,
+                    $sortDir,
+                    $sqlOffset
+                );
+            }
+        } else {
+            $total = $sqlTotal;
+        }
+
+        $reportedPage = min($requestedPage, max(1, (int)ceil($total / $pageSize) ?: 1));
+        if ($reportedPage !== $page) {
+            return $this->searchSharedMediaBrowseSingleSqlPage(
+                $search,
+                $mediaSource,
+                $scopeClassUri,
+                $reportedPage,
+                $pageSize,
+                $sortBy,
+                $sortDir
+            );
+        }
 
         return [
             'items' => array_values(array_slice($items, 0, $pageSize)),
             'total' => $total,
-            'page' => $page,
+            'page' => $reportedPage,
             'pageSize' => $pageSize,
             'truncated' => $round >= self::SHARED_MEDIA_BROWSE_PAGE_FILL_ROUNDS && count($items) < $pageSize,
             'includesSubfolders' => true,
         ];
+    }
+
+    private function probeSharedMediaScopeTotal(
+        SharedMediaSearchSourceInterface $mediaSource,
+        string $scopeClassUri,
+        AssetSearchQuery $search,
+        string $sortBy,
+        string $sortDir
+    ): int {
+        $scoped = $mediaSource->searchScopedMediaInstances(
+            $scopeClassUri,
+            $search->getFilter(),
+            0,
+            1,
+            $sortBy,
+            $sortDir,
+            true
+        );
+
+        return (int)($scoped['total'] ?? 0);
+    }
+
+    private function countReadableSharedMediaScopeRows(
+        AssetSearchQuery $search,
+        SharedMediaSearchSourceInterface $mediaSource,
+        string $scopeClassUri,
+        string $sortBy,
+        string $sortDir,
+        int $sqlOffset
+    ): int {
+        $readable = 0;
+        $exhausted = false;
+
+        while (!$exhausted) {
+            $scoped = $mediaSource->searchScopedMediaInstances(
+                $scopeClassUri,
+                $search->getFilter(),
+                $sqlOffset,
+                self::SHARED_MEDIA_GENERIS_BATCH_SIZE,
+                $sortBy,
+                $sortDir,
+                false
+            );
+
+            $batch = $scoped['rows'] ?? [];
+            if ($batch === []) {
+                break;
+            }
+
+            foreach ($batch as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                if ($this->isReadableSharedMediaScopeRow($search, $row)) {
+                    $readable++;
+                }
+            }
+
+            $sqlOffset += count($batch);
+            if (count($batch) < self::SHARED_MEDIA_GENERIS_BATCH_SIZE) {
+                $exhausted = true;
+            }
+        }
+
+        return $readable;
+    }
+
+    /**
+     * @param array{id?: string, label?: string} $row
+     */
+    private function isReadableSharedMediaScopeRow(AssetSearchQuery $search, array $row): bool
+    {
+        if ($this->listingReadAccessChecker === null) {
+            return true;
+        }
+
+        if (empty($row['id'])) {
+            return false;
+        }
+
+        $browser = $search->getAsset()->getMediaSource();
+        if (!$browser instanceof MediaBrowser) {
+            return false;
+        }
+
+        return $this->listingReadAccessChecker->canReadListedAsset(
+            $browser,
+            ['uri' => $this->toListingAccessUri($browser, (string)$row['id'])],
+            $search->getItemUri()
+        );
+    }
+
+    private function toListingAccessUri(MediaBrowser $mediaSource, string $resourceUri): string
+    {
+        if ($mediaSource instanceof MediaSource) {
+            return MediaSource::SCHEME_NAME . tao_helpers_Uri::encode($resourceUri);
+        }
+
+        return $resourceUri;
     }
 
     /**
