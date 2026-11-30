@@ -63,6 +63,12 @@ class SharedMediaSearchSourceDouble implements SharedMediaSearchSourceInterface,
     /** @var callable|null */
     public $getFileInfoHandler;
 
+    /** @var callable|null */
+    public $searchScopedMediaInstancesHandler;
+
+    /** @var int */
+    public $searchScopedMediaInstancesCalls = 0;
+
     public function resolveScopeClassUri(string $parentLink): string
     {
         if ($this->resolveScopeClassUriHandler !== null) {
@@ -80,6 +86,18 @@ class SharedMediaSearchSourceDouble implements SharedMediaSearchSourceInterface,
         string $sortBy,
         string $sortDir
     ): array {
+        $this->searchScopedMediaInstancesCalls++;
+        if ($this->searchScopedMediaInstancesHandler !== null) {
+            return ($this->searchScopedMediaInstancesHandler)(
+                $scopeClassUri,
+                $mimeFilters,
+                $offset,
+                $limit,
+                $sortBy,
+                $sortDir
+            );
+        }
+
         return $this->searchScopedMediaInstancesResult;
     }
 
@@ -207,6 +225,80 @@ class AssetSearchBuilderTest extends TestCase
         $this->assertSame(0, $result['total']);
         $this->assertSame([], $result['items']);
         $this->assertTrue($result['includesSubfolders']);
+    }
+
+    public function testSharedMediaBrowseHydratesOnlyAccessibleRowsOnRequestedPage(): void
+    {
+        $rows = [
+            ['id' => 'http://example/media/charlie', 'label' => 'Charlie'],
+            ['id' => 'http://example/media/alpha', 'label' => 'Alpha'],
+            ['id' => 'http://example/media/bravo', 'label' => 'Bravo'],
+        ];
+        $mediaSource = new SharedMediaSearchSourceDouble();
+        $mediaSource->searchScopedMediaInstancesResult = ['rows' => $rows, 'total' => 3];
+        $hydratedIds = [];
+        $mediaSource->getFileInfoHandler = static function (string $link) use (&$hydratedIds): array {
+            $hydratedIds[] = $link;
+
+            return [
+                'name' => basename($link),
+                'label' => ucfirst(basename($link)),
+                'uri' => 'taomedia://mediamanager/' . $link,
+                'mime' => 'application/qti+xml',
+            ];
+        };
+
+        $permissionChecker = $this->createMock(PermissionCheckerInterface::class);
+        $checkedIds = [];
+        $permissionChecker
+            ->expects($this->exactly(3))
+            ->method('hasReadAccess')
+            ->willReturnCallback(static function (string $resourceUri) use (&$checkedIds): bool {
+                $checkedIds[] = $resourceUri;
+
+                return $resourceUri !== 'http://example/media/alpha';
+            });
+
+        $actionAccessControl = $this->createMock(ActionAccessControl::class);
+        $actionAccessControl
+            ->expects($this->once())
+            ->method('contextHasReadAccess')
+            ->willReturn(true);
+
+        $listingReadAccessChecker = new AssetListingReadAccessChecker(
+            $permissionChecker,
+            $actionAccessControl
+        );
+        $mediaAsset = $this->createMock(MediaAsset::class);
+        $mediaAsset->method('getMediaSource')->willReturn($mediaSource);
+        $mediaAsset->method('getMediaIdentifier')->willReturn('/');
+        $this->subject = new AssetSearchBuilder(
+            null,
+            $listingReadAccessChecker,
+            $this->createUpdatedAtResolverStub()
+        );
+
+        $result = $this->subject->search(
+            (new AssetSearchQuery($mediaAsset, 'item-uri', 'en-US', ['application/qti+xml']))
+                ->setQuery('')
+                ->setPage(2)
+                ->setPageSize(1)
+                ->setSortBy(AssetSearchQuery::SORT_LABEL)
+                ->setSortDir('asc')
+        );
+
+        $this->assertSame(
+            [
+                'http://example/media/charlie',
+                'http://example/media/alpha',
+                'http://example/media/bravo',
+            ],
+            $checkedIds
+        );
+        $this->assertSame(['http://example/media/charlie'], $hydratedIds);
+        $this->assertSame(2, $result['total']);
+        $this->assertSame(2, $result['page']);
+        $this->assertSame('charlie', $result['items'][0]['name']);
     }
 
     public function testSharedMediaBrowseListingPassesParentLinkToScopeResolver(): void
@@ -1175,6 +1267,12 @@ class AssetSearchBuilderTest extends TestCase
         $gateway->expects($this->once())->method('search')->willReturn($expected);
 
         $mediaSource = new SharedMediaSearchSourceDouble();
+        $mediaSource->searchScopedMediaInstancesHandler = static function (): array {
+            throw new RuntimeException('Generis browse must not run when the indexed gateway is available');
+        };
+        $mediaSource->getFileInfoHandler = static function (): array {
+            throw new RuntimeException('Generis hydration must not run when the indexed gateway is available');
+        };
 
         $mediaAsset = $this->createMock(MediaAsset::class);
         $mediaAsset->method('getMediaSource')->willReturn($mediaSource);
@@ -1198,6 +1296,7 @@ class AssetSearchBuilderTest extends TestCase
         );
 
         $this->assertSame($expected, $result);
+        $this->assertSame(0, $mediaSource->searchScopedMediaInstancesCalls);
     }
 
     public function testSearchDelegatesToIndexedGatewayWhenAvailable(): void

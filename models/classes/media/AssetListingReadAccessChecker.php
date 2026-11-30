@@ -67,6 +67,38 @@ final class AssetListingReadAccessChecker
             return true;
         }
 
+        return $this->hasViewAssetContextReadAccess();
+    }
+
+    /**
+     * Filter raw ID/label rows from the no-index Generis fallback.
+     *
+     * @param array<int, array{id?: string, label?: string}> $rows
+     * @return array<int, array{id?: string, label?: string}>
+     */
+    public function filterReadableGenerisRows(array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+
+        if (!$this->hasViewAssetContextReadAccess()) {
+            return [];
+        }
+
+        $readableRows = [];
+        foreach ($rows as $row) {
+            $resourceUri = trim((string)($row['id'] ?? ''));
+            if ($resourceUri !== '' && $this->permissionChecker->hasReadAccess($resourceUri)) {
+                $readableRows[] = $row;
+            }
+        }
+
+        return $readableRows;
+    }
+
+    private function hasViewAssetContextReadAccess(): bool
+    {
         return $this->actionAccessControl->contextHasReadAccess(
             new Context(
                 [

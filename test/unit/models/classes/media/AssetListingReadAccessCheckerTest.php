@@ -118,4 +118,55 @@ class AssetListingReadAccessCheckerTest extends TestCase
             )
         );
     }
+
+    public function testFilterReadableGenerisRowsChecksEachResourceAndActionOnce(): void
+    {
+        $rows = [
+            ['id' => 'http://example.com/media/1', 'label' => 'one'],
+            ['id' => 'http://example.com/media/2', 'label' => 'two'],
+            ['id' => 'http://example.com/media/3', 'label' => 'three'],
+        ];
+        $checkedUris = [];
+
+        $this->permissionChecker
+            ->expects($this->exactly(3))
+            ->method('hasReadAccess')
+            ->willReturnCallback(static function (string $resourceUri) use (&$checkedUris): bool {
+                $checkedUris[] = $resourceUri;
+
+                return $resourceUri !== 'http://example.com/media/2';
+            });
+        $this->actionAccessControl
+            ->expects($this->once())
+            ->method('contextHasReadAccess')
+            ->willReturn(true);
+
+        $result = $this->subject->filterReadableGenerisRows($rows);
+
+        $this->assertSame(
+            [
+                'http://example.com/media/1',
+                'http://example.com/media/2',
+                'http://example.com/media/3',
+            ],
+            $checkedUris
+        );
+        $this->assertSame([$rows[0], $rows[2]], $result);
+    }
+
+    public function testFilterReadableGenerisRowsSkipsResourceChecksWhenActionIsDenied(): void
+    {
+        $this->permissionChecker->expects($this->never())->method('hasReadAccess');
+        $this->actionAccessControl
+            ->expects($this->once())
+            ->method('contextHasReadAccess')
+            ->willReturn(false);
+
+        $this->assertSame(
+            [],
+            $this->subject->filterReadableGenerisRows([
+                ['id' => 'http://example.com/media/1', 'label' => 'one'],
+            ])
+        );
+    }
 }

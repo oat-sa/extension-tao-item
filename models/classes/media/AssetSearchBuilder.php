@@ -180,6 +180,19 @@ class AssetSearchBuilder
         $queryString = trim($search->getQuery());
 
         $rows = $this->collectSharedMediaGenerisRows($search, $mediaSource, $scopeClassUri, $queryString);
+
+        // search() reaches this no-index path only when the indexed gateway is absent or unavailable.
+        // The scoped Generis query already applies the MIME filter and returns label-sorted rows.
+        // Keep this browse path lightweight until the requested page is known: getFileInfo() reads
+        // several ontology properties and file metadata for every matching resource.
+        if (
+            $queryString === ''
+            && $search->getSortBy() === AssetSearchQuery::SORT_LABEL
+            && $mediaSource instanceof MediaManagement
+        ) {
+            return $this->searchSharedMediaBrowsePage($rows, $search, $mediaSource);
+        }
+
         $items = $this->hydrateSharedMediaRows($rows, $search, $mediaSource);
         $items = $this->filterReadableAssets($items, $search);
         $items = $this->sortItems($items, $search->getSortBy(), $search->getSortDir());
@@ -197,6 +210,72 @@ class AssetSearchBuilder
             'truncated' => false,
             'includesSubfolders' => true,
         ];
+    }
+
+    /**
+     * Browse shared media using lightweight rows for counting and access checks, then hydrate one page.
+     *
+     * @param array<int, array{id?: string, label?: string}> $rows
+     * @return array<string, mixed>
+     */
+    private function searchSharedMediaBrowsePage(
+        array $rows,
+        AssetSearchQuery $search,
+        SharedMediaSearchSourceInterface $mediaSource
+    ): array {
+        $rows = array_values(array_filter($rows, static function (array $row): bool {
+            return !empty($row['id']);
+        }));
+
+        $readableRows = $this->filterReadableGenerisRows($rows);
+        $readableRows = $this->sortSharedMediaRowsByLabel($readableRows, $search->getSortDir());
+        $total = count($readableRows);
+        $pageSize = $search->getPageSize();
+        $page = min($search->getPage(), max(1, (int)ceil($total / $pageSize) ?: 1));
+        $offset = ($page - 1) * $pageSize;
+        $pageRows = array_slice($readableRows, $offset, $pageSize);
+        $items = $this->hydrateSharedMediaRows($pageRows, $search, $mediaSource);
+
+        // Preserve the old behavior for inconsistent ontology records. They are uncommon, so the
+        // full hydration fallback does not affect the normal browse path.
+        if (count($items) !== count($pageRows)) {
+            $items = $this->hydrateSharedMediaRows($rows, $search, $mediaSource);
+            $items = $this->filterReadableAssets($items, $search);
+            $items = $this->sortItems($items, $search->getSortBy(), $search->getSortDir());
+            $total = count($items);
+            $page = min($search->getPage(), max(1, (int)ceil($total / $pageSize) ?: 1));
+            $offset = ($page - 1) * $pageSize;
+            $items = array_slice($items, $offset, $pageSize);
+        }
+
+        return [
+            'items' => array_values($items),
+            'total' => $total,
+            'page' => $page,
+            'pageSize' => $pageSize,
+            'truncated' => false,
+            'includesSubfolders' => true,
+        ];
+    }
+
+    /**
+     * @param array<int, array{id?: string, label?: string}> $rows
+     * @return array<int, array{id?: string, label?: string}>
+     */
+    private function sortSharedMediaRowsByLabel(array $rows, string $sortDir): array
+    {
+        usort($rows, static function (array $left, array $right) use ($sortDir): int {
+            $result = mb_strtolower((string)($left['label'] ?? ''), 'UTF-8')
+                <=> mb_strtolower((string)($right['label'] ?? ''), 'UTF-8');
+            if ($result === 0) {
+                $result = \tao_helpers_Uri::encode((string)($left['id'] ?? ''))
+                    <=> \tao_helpers_Uri::encode((string)($right['id'] ?? ''));
+            }
+
+            return $sortDir === 'desc' ? -$result : $result;
+        });
+
+        return $rows;
     }
 
     /**
@@ -352,6 +431,21 @@ class AssetSearchBuilder
                 }
             )
         );
+    }
+
+    /**
+     * Apply the resource-level ACL filter to raw Generis rows in the no-index fallback.
+     *
+     * @param array<int, array{id?: string, label?: string}> $rows
+     * @return array<int, array{id?: string, label?: string}>
+     */
+    private function filterReadableGenerisRows(array $rows): array
+    {
+        if ($this->listingReadAccessChecker === null) {
+            return $rows;
+        }
+
+        return $this->listingReadAccessChecker->filterReadableGenerisRows($rows);
     }
 
     /**
