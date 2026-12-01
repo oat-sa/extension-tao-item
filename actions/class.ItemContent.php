@@ -13,7 +13,7 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ * Foundation, Inc., 31 Milk St # 960789 Boston, MA 02196 USA.
  *
  * Copyright (c) 2014-2026 (original work) Open Assessment Technologies SA;
  *
@@ -49,6 +49,9 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
 {
     use HttpJsonResponseTrait;
     use OntologyAwareTrait;
+
+    /** @see \oat\taoMediaManager\model\MediaSource::SCHEME_NAME */
+    private const MEDIA_MANAGER_PREFIX = 'taomedia://mediamanager/';
 
     /**
      * Browse a media folder, or search within its subtree when `query` and/or
@@ -231,18 +234,18 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
         $queryParams = $this->getPsrRequest()->getQueryParams();
         $path = $queryParams['relPath'] ?? $queryParams['path'] ?? null;
 
-        if (is_string($path) && strpos($path, 'taomedia://mediamanager/') === 0) {
+        if (is_string($path) && strpos($path, self::MEDIA_MANAGER_PREFIX) === 0) {
             $relations = [];
+            $assetUri = $this->getMediaAssetUri($asset);
 
             try {
-                $assetUri = tao_helpers_Uri::decode(substr($path, strlen('taomedia://mediamanager/')));
                 $relations = $this->getServiceLocator()
                     ->get(\oat\tao\model\resources\relation\service\ResourceRelationServiceProxy::SERVICE_ID)
                     ->findRelations(new \oat\tao\model\resources\relation\FindAllQuery($assetUri, null, 'media'))
                     ->jsonSerialize();
             } catch (\Throwable $e) {
                 $this->logWarning(
-                    'Unable to check relations of media asset "' . $path . '": ' . $e->getMessage()
+                    'Unable to check relations of media asset "' . $assetUri . '": ' . $e->getMessage()
                 );
 
                 $formatter = $this->getResponseFormatter()
@@ -262,7 +265,7 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
                 $this->logWarning(
                     sprintf(
                         'Media asset "%s" is still used by %d item(s), deletion refused.',
-                        $path,
+                        $assetUri,
                         count($relations)
                     )
                 );
@@ -288,6 +291,11 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
             ->withJsonHeader()
             ->withBody(['deleted' => $deleted]);
         $this->setResponse($formatter->format($this->getPsrResponse()));
+    }
+
+    private function getMediaAssetUri(MediaAsset $asset): string
+    {
+        return tao_helpers_Uri::decode($asset->getMediaIdentifier());
     }
 
     private function getMediaAsset(string $action): ?MediaAsset
