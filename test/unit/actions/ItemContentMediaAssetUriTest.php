@@ -25,6 +25,7 @@ namespace oat\taoItems\test\unit\actions;
 use oat\generis\test\TestCase;
 use oat\tao\model\media\MediaAsset;
 use oat\tao\model\media\MediaBrowser;
+use oat\taoItems\model\media\LocalItemSource;
 use ReflectionMethod;
 use tao_helpers_Uri;
 
@@ -43,6 +44,29 @@ class ItemContentMediaAssetUriTest extends TestCase
         $asset = new MediaAsset($this->createMock(MediaBrowser::class), 'images/picture.png');
 
         $this->assertSame('images/picture.png', $this->invokeGetMediaAssetUri($asset));
+    }
+
+    public function testLocalItemSourceAssetIsNotShared(): void
+    {
+        $asset = new MediaAsset($this->createMock(LocalItemSource::class), 'images/picture.png');
+
+        $this->assertFalse($this->invokeIsSharedMediaAsset($asset));
+    }
+
+    public function testMediaLibraryAssetIsShared(): void
+    {
+        $asset = new MediaAsset($this->createMock(MediaBrowser::class), 'https://example.test#asset');
+
+        $this->assertTrue($this->invokeIsSharedMediaAsset($asset));
+    }
+
+    private function invokeIsSharedMediaAsset(MediaAsset $asset): bool
+    {
+        $controller = new \taoItems_actions_ItemContent();
+        $method = new ReflectionMethod($controller, 'isSharedMediaAsset');
+        $method->setAccessible(true);
+
+        return $method->invoke($controller, $asset);
     }
 
     private function invokeGetMediaAssetUri(MediaAsset $asset): string

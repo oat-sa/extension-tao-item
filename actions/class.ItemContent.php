@@ -50,9 +50,6 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
     use HttpJsonResponseTrait;
     use OntologyAwareTrait;
 
-    /** @see \oat\taoMediaManager\model\MediaSource::SCHEME_NAME */
-    private const MEDIA_MANAGER_PREFIX = 'taomedia://mediamanager/';
-
     /**
      * Browse a media folder, or search within its subtree when `query` and/or
      * `metadata` filters are present.
@@ -231,10 +228,7 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
     {
         $asset = $this->getMediaAsset('deleteAsset');
 
-        $queryParams = $this->getPsrRequest()->getQueryParams();
-        $path = $queryParams['relPath'] ?? $queryParams['path'] ?? null;
-
-        if (is_string($path) && strpos($path, self::MEDIA_MANAGER_PREFIX) === 0) {
+        if ($this->isSharedMediaAsset($asset)) {
             $relations = [];
             $assetUri = $this->getMediaAssetUri($asset);
 
@@ -296,6 +290,11 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
     private function getMediaAssetUri(MediaAsset $asset): string
     {
         return tao_helpers_Uri::decode($asset->getMediaIdentifier());
+    }
+
+    private function isSharedMediaAsset(MediaAsset $asset): bool
+    {
+        return !$asset->getMediaSource() instanceof LocalItemSource;
     }
 
     private function getMediaAsset(string $action): ?MediaAsset
