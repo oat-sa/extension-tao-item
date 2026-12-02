@@ -57,6 +57,9 @@ class SharedMediaSearchSourceDouble implements SharedMediaSearchSourceInterface,
     /** @var array{rows: array<int, array{id: string, label: string}>, total: int} */
     public $searchScopedMediaInstancesResult = ['rows' => [], 'total' => 0];
 
+    /** @var array<int, array<string, mixed>> */
+    public $searchScopedMediaInstancesCalls = [];
+
     /** @var array<string, mixed> */
     public $getFileInfoResult = [];
 
@@ -78,8 +81,19 @@ class SharedMediaSearchSourceDouble implements SharedMediaSearchSourceInterface,
         int $offset,
         int $limit,
         string $sortBy,
-        string $sortDir
+        string $sortDir,
+        bool $includeTotal = true
     ): array {
+        $this->searchScopedMediaInstancesCalls[] = [
+            'scopeClassUri' => $scopeClassUri,
+            'mimeFilters' => $mimeFilters,
+            'offset' => $offset,
+            'limit' => $limit,
+            'sortBy' => $sortBy,
+            'sortDir' => $sortDir,
+            'includeTotal' => $includeTotal,
+        ];
+
         return $this->searchScopedMediaInstancesResult;
     }
 
@@ -207,6 +221,58 @@ class AssetSearchBuilderTest extends TestCase
         $this->assertSame(0, $result['total']);
         $this->assertSame([], $result['items']);
         $this->assertTrue($result['includesSubfolders']);
+    }
+
+    public function testSharedMediaBrowseHydratesOnlyReadableRowsOnRequestedLabelPage(): void
+    {
+        $mediaSource = new SharedMediaSearchSourceDouble();
+        $mediaSource->searchScopedMediaInstancesResult = [
+            'rows' => [
+                ['id' => 'http://example/media/c', 'label' => 'C asset'],
+                ['id' => 'http://example/media/a', 'label' => 'A asset'],
+                ['id' => 'http://example/media/b', 'label' => 'B asset'],
+            ],
+            'total' => 3,
+        ];
+        $hydratedUris = [];
+        $mediaSource->getFileInfoHandler = static function (string $uri) use (&$hydratedUris): array {
+            $hydratedUris[] = $uri;
+
+            return [
+                'name' => basename($uri),
+                'label' => basename($uri),
+                'uri' => $uri,
+                'mime' => 'application/qti+xml',
+            ];
+        };
+
+        $permissionChecker = $this->createMock(PermissionCheckerInterface::class);
+        $permissionChecker->method('hasReadAccess')->willReturnCallback(
+            static fn(string $uri): bool => $uri !== 'http://example/media/a'
+        );
+        $actionAccessControl = $this->createMock(ActionAccessControl::class);
+        $actionAccessControl->method('contextHasReadAccess')->willReturn(true);
+
+        $mediaAsset = $this->createMock(MediaAsset::class);
+        $mediaAsset->method('getMediaSource')->willReturn($mediaSource);
+        $mediaAsset->method('getMediaIdentifier')->willReturn('/');
+
+        $subject = new AssetSearchBuilder(
+            null,
+            new AssetListingReadAccessChecker($permissionChecker, $actionAccessControl),
+            $this->createUpdatedAtResolverStub()
+        );
+        $result = $subject->search(
+            (new AssetSearchQuery($mediaAsset, 'item-uri', 'en-US', ['application/qti+xml']))
+                ->setPage(2)
+                ->setPageSize(1)
+        );
+
+        $this->assertSame(2, $result['total']);
+        $this->assertSame(2, $result['page']);
+        $this->assertSame(['http://example/media/c'], $hydratedUris);
+        $this->assertSame('c', $result['items'][0]['name']);
+        $this->assertFalse($mediaSource->searchScopedMediaInstancesCalls[0]['includeTotal']);
     }
 
     public function testSharedMediaBrowseListingPassesParentLinkToScopeResolver(): void
