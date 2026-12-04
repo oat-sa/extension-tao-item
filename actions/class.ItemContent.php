@@ -31,11 +31,14 @@ use oat\tao\model\media\MediaBrowser;
 use oat\tao\model\media\ProcessedFileStreamAware;
 use oat\tao\model\media\TaoMediaException;
 use oat\tao\model\resources\ResourceAccessDeniedException;
+use oat\tao\model\resources\relation\FindAllQuery;
+use oat\tao\model\resources\relation\service\ResourceRelationServiceProxy;
 use oat\taoItems\model\media\AssetFilesService;
 use oat\taoItems\model\media\AssetSearchUnavailableException;
 use oat\taoItems\model\media\ItemMediaResolver;
 use oat\taoItems\model\media\LocalItemSource;
 use Psr\Http\Message\StreamInterface;
+use Throwable;
 use common_exception_BadRequest as BadRequestException;
 use common_exception_MissingParameter as MissingParameterException;
 use tao_models_classes_FileNotFoundException as FileNotFoundException;
@@ -233,11 +236,10 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
             $assetUri = $this->getMediaAssetUri($asset);
 
             try {
-                $relations = $this->getServiceLocator()
-                    ->get(\oat\tao\model\resources\relation\service\ResourceRelationServiceProxy::SERVICE_ID)
-                    ->findRelations(new \oat\tao\model\resources\relation\FindAllQuery($assetUri, null, 'media'))
+                $relations = $this->getResourceRelationServiceProxy()
+                    ->findRelations(new FindAllQuery($assetUri, null, 'media'))
                     ->jsonSerialize();
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 $this->logWarning(
                     'Unable to check relations of media asset "' . $assetUri . '": ' . $e->getMessage()
                 );
@@ -285,6 +287,11 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
             ->withJsonHeader()
             ->withBody(['deleted' => $deleted]);
         $this->setResponse($formatter->format($this->getPsrResponse()));
+    }
+
+    private function getResourceRelationServiceProxy(): ResourceRelationServiceProxy
+    {
+        return $this->getServiceLocator()->get(ResourceRelationServiceProxy::SERVICE_ID);
     }
 
     private function getMediaAssetUri(MediaAsset $asset): string
