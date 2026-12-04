@@ -13,7 +13,7 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ * Foundation, Inc., 31 Milk St # 960789 Boston, MA 02196 USA.
  *
  * Copyright (c) 2014-2026 (original work) Open Assessment Technologies SA;
  *
@@ -31,6 +31,8 @@ use oat\tao\model\media\MediaBrowser;
 use oat\tao\model\media\ProcessedFileStreamAware;
 use oat\tao\model\media\TaoMediaException;
 use oat\tao\model\resources\ResourceAccessDeniedException;
+use oat\tao\model\resources\relation\FindAllQuery;
+use oat\tao\model\resources\relation\service\ResourceRelationServiceProxy;
 use oat\taoItems\model\media\AssetFilesService;
 use oat\taoItems\model\media\AssetSearchUnavailableException;
 use oat\taoItems\model\media\ItemMediaResolver;
@@ -49,6 +51,8 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
 {
     use HttpJsonResponseTrait;
     use OntologyAwareTrait;
+
+    private const RELATION_TYPE_MEDIA = 'media';
 
     /**
      * Browse a media folder, or search within its subtree when `query` and/or
@@ -228,12 +232,100 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
     {
         $asset = $this->getMediaAsset('deleteAsset');
 
+        if ($this->isSharedMediaAsset($asset)) {
+            $relations = [];
+            $assetUri = $this->getMediaAssetUri($asset);
+
+            try {
+                $proxy = $this->getResourceRelationServiceProxy();
+                if (!$this->hasMediaRelationProvider($proxy)) {
+                    $this->logWarning(
+                        'Unable to check relations of media asset "' . $assetUri
+                        . '": no media relation provider is registered'
+                    );
+                    $this->rejectUnverifiableMediaUsage();
+
+                    return;
+                }
+
+                $relations = $proxy
+                    ->findRelations(new FindAllQuery($assetUri, null, self::RELATION_TYPE_MEDIA))
+                    ->jsonSerialize();
+            } catch (\Throwable $e) {
+                $this->logWarning(
+                    'Unable to check relations of media asset "' . $assetUri . '": ' . $e->getMessage()
+                );
+                $this->rejectUnverifiableMediaUsage();
+
+                return;
+            }
+
+            if (count($relations) > 0) {
+                $this->logWarning(
+                    sprintf(
+                        'Media asset "%s" is still used by %d item(s), deletion refused.',
+                        $assetUri,
+                        count($relations)
+                    )
+                );
+
+                $formatter = $this->getResponseFormatter()
+                    ->withJsonHeader()
+                    ->withBody([
+                        'deleted' => false,
+                        'message' => __(
+                            'This file is used in %d item(s) and cannot be deleted. Remove it from those items first.',
+                            count($relations)
+                        ),
+                    ]);
+                $this->setResponse($formatter->format($this->getPsrResponse()));
+
+                return;
+            }
+        }
+
         $deleted = $asset->getMediaSource()->delete($asset->getMediaIdentifier());
 
         $formatter = $this->getResponseFormatter()
             ->withJsonHeader()
             ->withBody(['deleted' => $deleted]);
         $this->setResponse($formatter->format($this->getPsrResponse()));
+    }
+
+    private function getResourceRelationServiceProxy(): ResourceRelationServiceProxy
+    {
+        return $this->getServiceLocator()->get(ResourceRelationServiceProxy::SERVICE_ID);
+    }
+
+    private function hasMediaRelationProvider(ResourceRelationServiceProxy $proxy): bool
+    {
+        $services = (array)$proxy->getOption(ResourceRelationServiceProxy::OPTION_SERVICES, []);
+        $mediaServices = $services[self::RELATION_TYPE_MEDIA] ?? null;
+
+        return is_array($mediaServices) && $mediaServices !== [];
+    }
+
+    private function rejectUnverifiableMediaUsage(): void
+    {
+        $formatter = $this->getResponseFormatter()
+            ->withJsonHeader()
+            ->withBody([
+                'deleted' => false,
+                'message' => __(
+                    'The file usage cannot be verified right now. Nothing was deleted, please try again.'
+                ),
+            ]);
+        $this->setResponse($formatter->format($this->getPsrResponse()));
+    }
+
+    private function getMediaAssetUri(MediaAsset $asset): string
+    {
+        return tao_helpers_Uri::decode($asset->getMediaIdentifier());
+    }
+
+    private function isSharedMediaAsset(MediaAsset $asset): bool
+    {
+        return !$asset->getMediaSource() instanceof LocalItemSource;
     }
 
     private function getMediaAsset(string $action): ?MediaAsset
