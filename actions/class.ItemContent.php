@@ -38,7 +38,6 @@ use oat\taoItems\model\media\AssetSearchUnavailableException;
 use oat\taoItems\model\media\ItemMediaResolver;
 use oat\taoItems\model\media\LocalItemSource;
 use Psr\Http\Message\StreamInterface;
-use Throwable;
 use common_exception_BadRequest as BadRequestException;
 use common_exception_MissingParameter as MissingParameterException;
 use tao_models_classes_FileNotFoundException as FileNotFoundException;
@@ -239,7 +238,7 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
                 $relations = $this->getResourceRelationServiceProxy()
                     ->findRelations(new FindAllQuery($assetUri, null, 'media'))
                     ->jsonSerialize();
-            } catch (Throwable $e) {
+            } catch (\Throwable $e) {
                 $this->logWarning(
                     'Unable to check relations of media asset "' . $assetUri . '": ' . $e->getMessage()
                 );
