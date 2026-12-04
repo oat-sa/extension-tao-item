@@ -52,6 +52,8 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
     use HttpJsonResponseTrait;
     use OntologyAwareTrait;
 
+    private const RELATION_TYPE_MEDIA = 'media';
+
     /**
      * Browse a media folder, or search within its subtree when `query` and/or
      * `metadata` filters are present.
@@ -235,23 +237,25 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
             $assetUri = $this->getMediaAssetUri($asset);
 
             try {
-                $relations = $this->getResourceRelationServiceProxy()
-                    ->findRelations(new FindAllQuery($assetUri, null, 'media'))
+                $proxy = $this->getResourceRelationServiceProxy();
+                if (!$this->hasMediaRelationProvider($proxy)) {
+                    $this->logWarning(
+                        'Unable to check relations of media asset "' . $assetUri
+                        . '": no media relation provider is registered'
+                    );
+                    $this->rejectUnverifiableMediaUsage();
+
+                    return;
+                }
+
+                $relations = $proxy
+                    ->findRelations(new FindAllQuery($assetUri, null, self::RELATION_TYPE_MEDIA))
                     ->jsonSerialize();
             } catch (\Throwable $e) {
                 $this->logWarning(
                     'Unable to check relations of media asset "' . $assetUri . '": ' . $e->getMessage()
                 );
-
-                $formatter = $this->getResponseFormatter()
-                    ->withJsonHeader()
-                    ->withBody([
-                        'deleted' => false,
-                        'message' => __(
-                            'The file usage cannot be verified right now. Nothing was deleted, please try again.'
-                        ),
-                    ]);
-                $this->setResponse($formatter->format($this->getPsrResponse()));
+                $this->rejectUnverifiableMediaUsage();
 
                 return;
             }
@@ -291,6 +295,27 @@ class taoItems_actions_ItemContent extends tao_actions_CommonModule
     private function getResourceRelationServiceProxy(): ResourceRelationServiceProxy
     {
         return $this->getServiceLocator()->get(ResourceRelationServiceProxy::SERVICE_ID);
+    }
+
+    private function hasMediaRelationProvider(ResourceRelationServiceProxy $proxy): bool
+    {
+        $services = (array)$proxy->getOption(ResourceRelationServiceProxy::OPTION_SERVICES, []);
+        $mediaServices = $services[self::RELATION_TYPE_MEDIA] ?? null;
+
+        return is_array($mediaServices) && $mediaServices !== [];
+    }
+
+    private function rejectUnverifiableMediaUsage(): void
+    {
+        $formatter = $this->getResponseFormatter()
+            ->withJsonHeader()
+            ->withBody([
+                'deleted' => false,
+                'message' => __(
+                    'The file usage cannot be verified right now. Nothing was deleted, please try again.'
+                ),
+            ]);
+        $this->setResponse($formatter->format($this->getPsrResponse()));
     }
 
     private function getMediaAssetUri(MediaAsset $asset): string
