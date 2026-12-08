@@ -1,1 +1,1 @@
-{"translations":{"%d other.":["",""],"%d test":["",""],"Wrap image left":"Left","Wrap image right":"Right"}}
+{"translations":{"%d other.":["",""],"%d test":["",""],"add criteria":"Add criteria","Wrap image left":"Left","Wrap image right":"Right"}}
