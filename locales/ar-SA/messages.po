@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: tao-open-source\n"
-"PO-Revision-Date: 2026-11-10 16:44\n"
+"PO-Revision-Date: 2026-12-09 03:00\n"
 "Last-Translator: TAO Translation Team <translation@tao.lu>\n"
 "MIME-Version: 1.0\n"
 "Language: ar\n"
@@ -70,6 +70,9 @@ msgstr "هل أنت متأكد من أنك تريد حذف الصف %s وكل م
 
 msgid "Are you sure you want to delete the item %s?"
 msgstr "هل أنت متحقِّق من أنك تريد حذف العنصر %s؟"
+
+msgid "Asset search is temporarily unavailable. Please try again."
+msgstr "البحث عن الأصول غير متوفر مؤقتاً. الرجاء المحاولة مرة أخرى."
 
 #, tao-public
 msgid "Authoring"
@@ -330,6 +333,9 @@ msgstr "لم يتم حفظ التعليق."
 msgid "The comment was not updated."
 msgstr "لم يتم تحديث التعليق."
 
+msgid "The file usage cannot be verified right now. Nothing was deleted, please try again."
+msgstr "لا يمكن التحقق من استخدام الملف الآن. لم يتم حذف أي شيء، الرجاء المحاولة مرة أخرى."
+
 msgid "The file you tried to upload is not valid"
 msgstr "الملف الذي حاولت تحميله غير مضبوط"
 
@@ -344,6 +350,9 @@ msgstr "الخاصية معرضة للمساءلة الفئوية & # 13 هل ت
 
 msgid "The value \"%s\" cannot be used as an automatic test category."
 msgstr "القيمة \"%s\" لا يمكن استخدامها كفئة اختبار تلقائية."
+
+msgid "This file is used in %d item(s) and cannot be deleted. Remove it from those items first."
+msgstr "يتم استخدام هذا الملف في العنصر %d ولا يمكن حذفه. قم بإزالته من هذه العناصر أولاً."
 
 msgid "This preview may be scaled to fit your screen. The final rendering may differ."
 msgstr "قد يتم تحجيم هذه المعاينة لتناسب شاشتك. قد يختلف العرض النهائي."

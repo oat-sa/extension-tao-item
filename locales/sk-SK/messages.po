@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: tao-open-source\n"
-"PO-Revision-Date: 2026-11-16 10:59\n"
+"PO-Revision-Date: 2026-12-09 03:00\n"
 "Last-Translator: TAO Translation Team <translation@tao.lu>\n"
 "MIME-Version: 1.0\n"
 "Language: sk\n"
@@ -66,6 +66,9 @@ msgstr "Naozaj chcete odstrániť priečinok %s a všetok jeho obsah?"
 
 msgid "Are you sure you want to delete the item %s?"
 msgstr "Naozaj chcete odstrániť položku %s?"
+
+msgid "Asset search is temporarily unavailable. Please try again."
+msgstr "Vyhľadávanie aktív je dočasne nedostupné. Skúste to znova."
 
 #, tao-public
 msgid "Authoring"
@@ -326,6 +329,9 @@ msgstr "Komentár sa neuložil."
 msgid "The comment was not updated."
 msgstr "Komentár nebol aktualizovaný."
 
+msgid "The file usage cannot be verified right now. Nothing was deleted, please try again."
+msgstr "Použitie súboru momentálne nie je možné overiť. Nič nebolo odstránené, skúste to znova."
+
 msgid "The file you tried to upload is not valid"
 msgstr "Súbor, ktorý ste sa pokúsili nahrať, nie je platný"
 
@@ -340,6 +346,9 @@ msgstr "Táto vlastnosť je vystavená pridaniu do kategórie. &#13 Odstrániť 
 
 msgid "The value \"%s\" cannot be used as an automatic test category."
 msgstr "Hodnotu „%s“ nemožno použiť ako automatickú testovaciu kategóriu."
+
+msgid "This file is used in %d item(s) and cannot be deleted. Remove it from those items first."
+msgstr "Tento súbor sa používa v %d položkách a nemožno ho odstrániť. Najprv ho odstráňte z týchto položiek."
 
 msgid "This preview may be scaled to fit your screen. The final rendering may differ."
 msgstr "Tento náhľad sa môže prispôsobiť veľkosti Vašej obrazovky. Konečné vykreslenie sa môže líšiť."

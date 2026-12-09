@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: tao-open-source\n"
-"PO-Revision-Date: 2026-11-10 16:44\n"
+"PO-Revision-Date: 2026-12-09 03:00\n"
 "Last-Translator: TAO Translation Team <translation@tao.lu>\n"
 "MIME-Version: 1.0\n"
 "Language: hu\n"
@@ -62,6 +62,9 @@ msgstr "Biztosan törölni szeretnéd a(z) %s osztályt és annak teljes tartalm
 
 msgid "Are you sure you want to delete the item %s?"
 msgstr "Biztosan törölni szeretnéd az elemet %s?"
+
+msgid "Asset search is temporarily unavailable. Please try again."
+msgstr "Az eszközkeresés átmenetileg nem érhető el. Kérjük, próbálja újra."
 
 #, tao-public
 msgid "Authoring"
@@ -322,6 +325,9 @@ msgstr "A hozzászólás nem lett mentve."
 msgid "The comment was not updated."
 msgstr "A hozzászólás nem frissült."
 
+msgid "The file usage cannot be verified right now. Nothing was deleted, please try again."
+msgstr "A fájlhasználat jelenleg nem ellenőrizhető. Semmi sem lett törölve, kérjük, próbáld újra."
+
 msgid "The file you tried to upload is not valid"
 msgstr "A feltölteni kívánt fájl érvénytelen"
 
@@ -336,6 +342,9 @@ msgstr "Az ingatlan kategória-hozzáadásnak van kitéve. Törölje a kitettsé
 
 msgid "The value \"%s\" cannot be used as an automatic test category."
 msgstr "A \"%s\" érték nem használható automatikus tesztkategóriaként."
+
+msgid "This file is used in %d item(s) and cannot be deleted. Remove it from those items first."
+msgstr "Ez a fájl %d elemben használatos, és nem törölhető. Először távolítsd el ezekből az elemekből."
 
 msgid "This preview may be scaled to fit your screen. The final rendering may differ."
 msgstr "Ez az előnézet méretezhető a képernyő méretéhez. A végső megjelenítés eltérhet."
