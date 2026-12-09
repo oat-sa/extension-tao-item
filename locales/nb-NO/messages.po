@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: tao-open-source\n"
-"PO-Revision-Date: 2026-11-10 16:44\n"
+"PO-Revision-Date: 2026-12-09 03:00\n"
 "Last-Translator: TAO Translation Team <translation@tao.lu>\n"
 "MIME-Version: 1.0\n"
 "Language: nb_NO\n"
@@ -62,6 +62,9 @@ msgstr "Er du sikker på at du vil slette klassen %s og alt innholdet?"
 
 msgid "Are you sure you want to delete the item %s?"
 msgstr ""
+
+msgid "Asset search is temporarily unavailable. Please try again."
+msgstr "Asset search er midlertidig utilgjengelig. Prøv på nytt."
 
 #, tao-public
 msgid "Authoring"
@@ -322,6 +325,9 @@ msgstr "Kommentaren ble ikke lagret."
 msgid "The comment was not updated."
 msgstr "Kommentaren ble ikke oppdatert."
 
+msgid "The file usage cannot be verified right now. Nothing was deleted, please try again."
+msgstr "Filbruken kan ikke verifiseres akkurat nå. Ingenting ble slettet, prøv igjen."
+
 msgid "The file you tried to upload is not valid"
 msgstr "Filen du prøvde å laste opp er ikke gyldig"
 
@@ -336,6 +342,9 @@ msgstr "Egenskapen er utsatt for kategoritillegg. &#13Fjerning av visning?"
 
 msgid "The value \"%s\" cannot be used as an automatic test category."
 msgstr "Verdien \"%s\" kan ikke brukes som en automatisk test kategori."
+
+msgid "This file is used in %d item(s) and cannot be deleted. Remove it from those items first."
+msgstr "Denne filen brukes i %d element(er) og kan ikke slettes. Fjern den fra disse elementene først."
 
 msgid "This preview may be scaled to fit your screen. The final rendering may differ."
 msgstr "Denne forhåndsvisningen kan skaleres for og tilpasses skjermen din. Den endelige gjengivelsen kan se annerledes ut."
