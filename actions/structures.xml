@@ -60,6 +60,9 @@
                     <action id="item-copy-to" name="Copy To" url="/taoItems/Items/copyInstance" context="instance" group="tree" binding="copyTo" weight="8">
                         <icon id="icon-copy"/>
                     </action>
+                    <action id="item-copy-all" name="Copy To" url="/taoItems/Items/copyAll" context="resource" multiple="true" group="tree" binding="copyTo" weight="8.5">
+                        <icon id="icon-copy"/>
+                    </action>
                     <action id="class-copy-to" name="Copy To" url="/taoItems/Items/copyClass" context="class" group="tree" binding="copyClassTo" weight="9">
                         <icon id="icon-copy"/>
                     </action>
