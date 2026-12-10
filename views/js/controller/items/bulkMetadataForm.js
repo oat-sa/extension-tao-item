@@ -185,6 +185,7 @@ define(['jquery', 'i18n', 'core/request', 'ui/feedback', 'ui/dialog/alert', 'uti
                     }
                 }).catch(() => {
                     if (isActive() && dependent.version === version) {
+                        dependent.signature = null;
                         replaceOptions(select, [new Option('', ' ')], '');
                         dependent.error = __('Unable to load valid choices for this property.');
                     }
