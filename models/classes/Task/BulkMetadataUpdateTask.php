@@ -68,16 +68,15 @@ class BulkMetadataUpdateTask extends AbstractAction
         $notificationWarnings = [];
         $succeeded = 0;
 
-        $permissions = $this->getActionAccessControl();
-        $canEdit = $permissions->contextHasWriteAccess(new Context([
-            Context::PARAM_CONTROLLER => taoItems_actions_Items::class,
-            Context::PARAM_ACTION => 'editItem',
-            Context::PARAM_USER => $user,
-        ]));
-
         foreach ($itemIds as $itemId) {
             try {
-                if (!$canEdit) {
+                if (
+                    !$this->getActionAccessControl()->contextHasWriteAccess(new Context([
+                        Context::PARAM_CONTROLLER => taoItems_actions_Items::class,
+                        Context::PARAM_ACTION => 'editItem',
+                        Context::PARAM_USER => $user,
+                    ]))
+                ) {
                     throw new DomainException(__('You no longer have permission to edit item properties.'));
                 }
                 if ($params['dataLanguage'] !== $session->getDataLanguage()) {
@@ -117,6 +116,19 @@ class BulkMetadataUpdateTask extends AbstractAction
         }
 
         return $this->createResult(count($itemIds), $succeeded, $failures, $notificationWarnings);
+    }
+
+    protected function getMetadataValidator(): BulkMetadataChanges
+    {
+        return new BulkMetadataChanges(
+            new ItemPropertiesFormFactory($this->getDependsOnPropertyValidator()),
+            $this->getValueCollectionService()
+        );
+    }
+
+    protected function getItemLock(Resource $item)
+    {
+        return LockManager::getImplementation()->getLockData($item);
     }
 
     private function hasValidSelection($params): bool
@@ -282,14 +294,6 @@ class BulkMetadataUpdateTask extends AbstractAction
         return $report;
     }
 
-    protected function getMetadataValidator(): BulkMetadataChanges
-    {
-        return new BulkMetadataChanges(
-            new ItemPropertiesFormFactory($this->getDependsOnPropertyValidator()),
-            $this->getValueCollectionService()
-        );
-    }
-
     private function getOntology(): Ontology
     {
         return $this->getContainer()->get(Ontology::SERVICE_ID);
@@ -328,10 +332,5 @@ class BulkMetadataUpdateTask extends AbstractAction
     private function getContainer(): ContainerInterface
     {
         return $this->getServiceManager()->getContainer();
-    }
-
-    protected function getItemLock(Resource $item)
-    {
-        return LockManager::getImplementation()->getLockData($item);
     }
 }

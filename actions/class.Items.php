@@ -65,14 +65,6 @@ class taoItems_actions_Items extends tao_actions_SaSModule
     use OntologyAwareTrait;
 
     /**
-     * @return EventManager
-     */
-    private function getEventManager(): EventManager
-    {
-        return $this->getPsrContainer()->get(EventManager::SERVICE_ID);
-    }
-
-    /**
      * overwrite the parent defaultData, adding the item label to be sent to the view
      */
     protected function defaultData()
@@ -425,88 +417,6 @@ class taoItems_actions_Items extends tao_actions_SaSModule
         }
     }
 
-    private function getBulkMetadataRequest(): array
-    {
-        if (!$this->isRequestPost()) {
-            throw new common_exception_MethodNotAllowed();
-        }
-        $this->validateCsrf();
-
-        $context = new Context([
-            Context::PARAM_CONTROLLER => self::class,
-            Context::PARAM_ACTION => 'editItem',
-        ]);
-        if (!$this->hasWriteAccessByContext($context)) {
-            throw new common_exception_Unauthorized();
-        }
-
-        $request = $this->getPsrRequest();
-        $body = $request->getParsedBody();
-        if (
-            (!is_array($body) || $body === [])
-            && str_starts_with($request->getHeaderLine('Content-Type'), 'application/json')
-        ) {
-            $body = json_decode((string) $request->getBody(), true);
-        }
-        if (!is_array($body)) {
-            throw new common_exception_BadRequest(__('Invalid item selection.'));
-        }
-        $selection = $body['ids'] ?? null;
-        if (!is_array($selection) || $selection === []) {
-            throw new common_exception_BadRequest(__('Select at least one item.'));
-        }
-
-        $items = [];
-        $signedItems = [];
-        foreach ($selection as $entry) {
-            $id = $entry['id'] ?? null;
-            $signature = $entry['signature'] ?? null;
-            $expectedClass = $entry['classUri'] ?? $body['classUri'] ?? null;
-            if (!is_string($id) || !common_Utils::isUri($id) || !is_string($signature)) {
-                throw new common_exception_BadRequest(__('Invalid item selection.'));
-            }
-
-            $this->signatureValidator->checkSignature($signature, $id);
-            if (!$this->hasWriteAccess($id)) {
-                throw new common_exception_Unauthorized();
-            }
-            $this->validateInstanceRoot($id);
-
-            $item = $this->getResource($id);
-            $types = $item->getTypes();
-            if ($item->isClass() || count($types) !== 1) {
-                throw new common_exception_BadRequest(__('The selected item has no unambiguous class.'));
-            }
-            $class = reset($types);
-            if ($expectedClass !== null && $expectedClass !== $class->getUri()) {
-                throw new common_exception_BadRequest(__('A selected item has changed class. Select the items again.'));
-            }
-            $items[$id] = ['item' => $item, 'class' => $class];
-            $signedItems[$id] = ['id' => $id, 'signature' => $signature, 'classUri' => $class->getUri()];
-        }
-
-        $changes = $body['changes'] ?? [];
-        if (!is_array($changes)) {
-            throw new common_exception_BadRequest(__('Invalid metadata changes.'));
-        }
-
-        return [$items, array_values($signedItems), $changes];
-    }
-
-    private function getBulkMetadataErrors(array $items, array $changes): array
-    {
-        $validator = new BulkMetadataChanges(
-            $this->getItemPropertiesFormFactory(),
-            $this->getPsrContainer()->get(ValueCollectionService::class)
-        );
-        $errors = [];
-        foreach ($items as ['class' => $class, 'item' => $item]) {
-            $errors += $validator->validateItem($class, $item, $changes)['errors'];
-        }
-
-        return $errors;
-    }
-
     /**
      * Edit a class
      * @requiresRight id READ
@@ -672,5 +582,92 @@ class taoItems_actions_Items extends tao_actions_SaSModule
     private function getResourceWatcher(): ResourceWatcher
     {
         return $this->getPsrContainer()->get(ResourceWatcher::SERVICE_ID);
+    }
+
+    private function getEventManager(): EventManager
+    {
+        return $this->getPsrContainer()->get(EventManager::SERVICE_ID);
+    }
+
+    private function getBulkMetadataRequest(): array
+    {
+        if (!$this->isRequestPost()) {
+            throw new common_exception_MethodNotAllowed();
+        }
+        $this->validateCsrf();
+
+        $context = new Context([
+            Context::PARAM_CONTROLLER => self::class,
+            Context::PARAM_ACTION => 'editItem',
+        ]);
+        if (!$this->hasWriteAccessByContext($context)) {
+            throw new common_exception_Unauthorized();
+        }
+
+        $request = $this->getPsrRequest();
+        $body = $request->getParsedBody();
+        if (
+            (!is_array($body) || $body === [])
+            && str_starts_with($request->getHeaderLine('Content-Type'), 'application/json')
+        ) {
+            $body = json_decode((string) $request->getBody(), true);
+        }
+        if (!is_array($body)) {
+            throw new common_exception_BadRequest(__('Invalid item selection.'));
+        }
+        $selection = $body['ids'] ?? null;
+        if (!is_array($selection) || $selection === []) {
+            throw new common_exception_BadRequest(__('Select at least one item.'));
+        }
+
+        $items = [];
+        $signedItems = [];
+        foreach ($selection as $entry) {
+            $id = $entry['id'] ?? null;
+            $signature = $entry['signature'] ?? null;
+            $expectedClass = $entry['classUri'] ?? $body['classUri'] ?? null;
+            if (!is_string($id) || !common_Utils::isUri($id) || !is_string($signature)) {
+                throw new common_exception_BadRequest(__('Invalid item selection.'));
+            }
+
+            $this->signatureValidator->checkSignature($signature, $id);
+            if (!$this->hasWriteAccess($id)) {
+                throw new common_exception_Unauthorized();
+            }
+            $this->validateInstanceRoot($id);
+
+            $item = $this->getResource($id);
+            $types = $item->getTypes();
+            if ($item->isClass() || count($types) !== 1) {
+                throw new common_exception_BadRequest(__('The selected item has no unambiguous class.'));
+            }
+            $class = reset($types);
+            if ($expectedClass !== null && $expectedClass !== $class->getUri()) {
+                throw new common_exception_BadRequest(__('A selected item has changed class. Select the items again.'));
+            }
+            $items[$id] = ['item' => $item, 'class' => $class];
+            $signedItems[$id] = ['id' => $id, 'signature' => $signature, 'classUri' => $class->getUri()];
+        }
+
+        $changes = $body['changes'] ?? [];
+        if (!is_array($changes)) {
+            throw new common_exception_BadRequest(__('Invalid metadata changes.'));
+        }
+
+        return [$items, array_values($signedItems), $changes];
+    }
+
+    private function getBulkMetadataErrors(array $items, array $changes): array
+    {
+        $validator = new BulkMetadataChanges(
+            $this->getItemPropertiesFormFactory(),
+            $this->getPsrContainer()->get(ValueCollectionService::class)
+        );
+        $errors = [];
+        foreach ($items as ['class' => $class, 'item' => $item]) {
+            $errors += $validator->validateItem($class, $item, $changes)['errors'];
+        }
+
+        return $errors;
     }
 }
