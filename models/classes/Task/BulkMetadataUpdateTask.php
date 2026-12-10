@@ -45,6 +45,7 @@ use oat\tao\model\lock\LockManager;
 use oat\tao\model\TaoOntology;
 use oat\taoItems\model\Form\BulkMetadataChanges;
 use oat\taoItems\model\Form\ItemPropertiesFormFactory;
+use Psr\Container\ContainerInterface;
 use taoItems_actions_Items;
 use Throwable;
 
@@ -56,17 +57,16 @@ class BulkMetadataUpdateTask extends AbstractAction
             return Report::createError(__('Invalid selection for updating item metadata.'));
         }
 
-        $serviceLocator = $this->getServiceLocator();
-        $ontology = $serviceLocator->get(Ontology::SERVICE_ID);
+        $ontology = $this->getOntology();
         $root = $ontology->getClass(TaoOntology::ITEM_CLASS_URI);
-        $session = $serviceLocator->get(SessionService::SERVICE_ID)->getCurrentSession();
+        $session = $this->getSessionService()->getCurrentSession();
         $user = $session->getUser();
         $itemIds = array_values(array_unique($params['itemIds']));
         $failures = [];
         $notificationWarnings = [];
         $succeeded = 0;
 
-        $permissions = $serviceLocator->get(ActionAccessControl::SERVICE_ID);
+        $permissions = $this->getActionAccessControl();
         $canEdit = $permissions->contextHasWriteAccess(new Context([
             Context::PARAM_CONTROLLER => taoItems_actions_Items::class,
             Context::PARAM_ACTION => 'editItem',
@@ -100,7 +100,7 @@ class BulkMetadataUpdateTask extends AbstractAction
             ++$succeeded;
             if ($didChange) {
                 try {
-                    $serviceLocator->get(EventManager::SERVICE_ID)->trigger(new ResourceUpdated($item));
+                    $this->getEventManager()->trigger(new ResourceUpdated($item));
                 } catch (Throwable $exception) {
                     $this->logWarning(
                         'Bulk item metadata was saved but notification failed.',
@@ -151,7 +151,7 @@ class BulkMetadataUpdateTask extends AbstractAction
         string $language,
         array $requestedChanges
     ): bool {
-        $permissionChecker = $this->getServiceLocator()->get(PermissionChecker::class);
+        $permissionChecker = $this->getPermissionChecker();
         if (!$permissionChecker->hasWriteAccess($item->getUri(), $user)) {
             throw new DomainException(__('You no longer have permission to edit this item.'));
         }
@@ -201,22 +201,11 @@ class BulkMetadataUpdateTask extends AbstractAction
 
     private function supportsMetadataTransactions(SqlPersistence $persistence): bool
     {
-        $platform = $persistence->getPlatform()->getName();
-        if ($platform === 'postgresql') {
-            return true;
+        if ($persistence->getPlatform()->getName() !== 'postgresql') {
+            throw new DomainException(__('Only PostgreSQL persistence is supported for updating item metadata.'));
         }
 
-        if ($platform !== 'mysql') {
-            return false;
-        }
-
-        // Old MySQL installs created this table with MyISAM, which cannot roll back.
-        $engine = $persistence->query(
-            'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
-            ['statements']
-        )->fetchOne();
-
-        return is_string($engine) && strcasecmp($engine, 'InnoDB') === 0;
+        return true;
     }
 
     private function persistChanges(
@@ -293,12 +282,50 @@ class BulkMetadataUpdateTask extends AbstractAction
 
     protected function getMetadataValidator(): BulkMetadataChanges
     {
-        $container = $this->getServiceManager()->getContainer();
-
         return new BulkMetadataChanges(
-            new ItemPropertiesFormFactory($container->get(DependsOnPropertyValidator::class)),
-            $container->get(ValueCollectionService::class)
+            new ItemPropertiesFormFactory($this->getDependsOnPropertyValidator()),
+            $this->getValueCollectionService()
         );
+    }
+
+    private function getOntology(): Ontology
+    {
+        return $this->getContainer()->get(Ontology::SERVICE_ID);
+    }
+
+    private function getSessionService(): SessionService
+    {
+        return $this->getContainer()->get(SessionService::SERVICE_ID);
+    }
+
+    private function getActionAccessControl(): ActionAccessControl
+    {
+        return $this->getContainer()->get(ActionAccessControl::SERVICE_ID);
+    }
+
+    private function getEventManager(): EventManager
+    {
+        return $this->getContainer()->get(EventManager::SERVICE_ID);
+    }
+
+    private function getPermissionChecker(): PermissionChecker
+    {
+        return $this->getContainer()->get(PermissionChecker::class);
+    }
+
+    private function getDependsOnPropertyValidator(): DependsOnPropertyValidator
+    {
+        return $this->getContainer()->get(DependsOnPropertyValidator::class);
+    }
+
+    private function getValueCollectionService(): ValueCollectionService
+    {
+        return $this->getContainer()->get(ValueCollectionService::class);
+    }
+
+    private function getContainer(): ContainerInterface
+    {
+        return $this->getServiceManager()->getContainer();
     }
 
     protected function getItemLock(Resource $item)
