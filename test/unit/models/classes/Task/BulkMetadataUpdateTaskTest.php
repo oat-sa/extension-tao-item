@@ -107,7 +107,7 @@ class BulkMetadataUpdateTaskTest extends TestCase
         $inTransaction = false;
         $this->platform->method('getName')->willReturn('postgresql');
         $this->persistence->expects($this->exactly(2))->method('transactional')->willReturnCallback(
-            static function (Closure $update) use (&$values, &$inTransaction): bool {
+            static function (Closure $update) use (&$values, &$inTransaction): array {
                 $snapshot = $values;
                 $inTransaction = true;
                 try {
