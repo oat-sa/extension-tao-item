@@ -1,8 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
-// phpcs:ignore PSR12.Files.FileHeader.IncorrectOrder -- strict_types must precede the license header.
 /**
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -18,8 +15,10 @@ declare(strict_types=1);
  * along with this program; if not, write to the Free Software Foundation,
  * Inc., 31 Milk St # 960789 Boston, MA 02196 USA.
  *
- * Copyright (c) 2024-2026 (original work) Open Assessment Technologies SA;
+ * Copyright (c) 2026 (original work) Open Assessment Technologies SA;
  */
+
+declare(strict_types=1);
 
 namespace oat\taoItems\model\Form;
 
