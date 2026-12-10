@@ -22,9 +22,11 @@ declare(strict_types=1);
 namespace oat\taoItems\migrations;
 
 use Doctrine\DBAL\Schema\Schema;
+use oat\oatbox\reporting\Report;
 use oat\tao\scripts\tools\accessControl\SetRolesAccess;
 use oat\tao\scripts\tools\migrations\AbstractMigration;
 use oat\taoItems\model\user\TaoItemsRoles;
+use Throwable;
 
 final class Version202612100939002141_taoItems extends AbstractMigration
 {
@@ -45,15 +47,44 @@ final class Version202612100939002141_taoItems extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->runAction(new SetRolesAccess(), ['--' . SetRolesAccess::OPTION_CONFIG, self::CONFIG]);
+        $message = 'Grant item properties editors access to bulk metadata actions';
+        $this->addReport(Report::createInfo($message . '...'));
+
+        try {
+            $report = $this->propagate(new SetRolesAccess())([
+                '--' . SetRolesAccess::OPTION_CONFIG,
+                self::CONFIG,
+            ]);
+            if ($report->containsError()) {
+                throw new \RuntimeException($report->getMessage());
+            }
+            $this->addReport($report);
+            $this->addReport(Report::createSuccess($message));
+        } catch (Throwable $exception) {
+            $this->addReport(Report::createError($message . ' failed: ' . $exception->getMessage()));
+            throw $exception;
+        }
     }
 
     public function down(Schema $schema): void
     {
-        $this->runAction(new SetRolesAccess(), [
-            '--' . SetRolesAccess::OPTION_REVOKE,
-            '--' . SetRolesAccess::OPTION_CONFIG,
-            self::CONFIG,
-        ]);
+        $message = 'Revoke item properties editors access to bulk metadata actions';
+        $this->addReport(Report::createInfo($message . '...'));
+
+        try {
+            $report = $this->propagate(new SetRolesAccess())([
+                '--' . SetRolesAccess::OPTION_REVOKE,
+                '--' . SetRolesAccess::OPTION_CONFIG,
+                self::CONFIG,
+            ]);
+            if ($report->containsError()) {
+                throw new \RuntimeException($report->getMessage());
+            }
+            $this->addReport($report);
+            $this->addReport(Report::createSuccess($message));
+        } catch (Throwable $exception) {
+            $this->addReport(Report::createError($message . ' failed: ' . $exception->getMessage()));
+            throw $exception;
+        }
     }
 }
