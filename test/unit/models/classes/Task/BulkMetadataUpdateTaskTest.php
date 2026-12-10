@@ -35,6 +35,7 @@ use core_kernel_persistence_smoothsql_SmoothModel as SmoothModel;
 use core_kernel_persistence_smoothsql_SmoothRdfs as SmoothRdfs;
 use Doctrine\DBAL\Result;
 use oat\generis\model\data\event\ResourceUpdated;
+use oat\taoItems\model\event\ItemUpdatedEvent;
 use oat\generis\model\data\Ontology;
 use oat\generis\model\OntologyRdf;
 use oat\generis\test\ServiceManagerMockTrait;
@@ -136,6 +137,28 @@ class BulkMetadataUpdateTaskTest extends TestCase
                 return $values[$item->getUri()][$property->getUri()] ?? [];
             }
         );
+        $storage->method('getRdfTriples')->willReturnCallback(
+            function (Resource $item) use (&$values): \common_Collection {
+                $triples = new \common_Collection(new \common_Object(__METHOD__));
+                foreach ($values[$item->getUri()] ?? [] as $propertyUri => $propertyValues) {
+                    foreach ($propertyValues as $value) {
+                        $triple = new \core_kernel_classes_Triple();
+                        $triple->predicate = $propertyUri;
+                        $triple->object = $value;
+                        $triple->lg = self::LANGUAGE;
+                        $triples->add($triple);
+                    }
+                }
+
+                return $triples;
+            }
+        );
+        $storage->method('removePropertyValueByLg')->willReturnCallback(
+            static function (Resource $item, Property $property, string $language) use (&$values): bool {
+                unset($values[$item->getUri()][$property->getUri()]);
+                return true;
+            }
+        );
         $storage->method('removePropertyValues')->willReturnCallback(
             static function (Resource $item, Property $property) use (&$values): bool {
                 unset($values[$item->getUri()][$property->getUri()]);
@@ -147,8 +170,8 @@ class BulkMetadataUpdateTaskTest extends TestCase
                 if ($item->getUri() === self::ITEM_A && $property->getUri() === self::STATUS) {
                     return false;
                 }
-                $values[$item->getUri()][$property->getUri()][] = $value;
-                return $language === self::LANGUAGE;
+                $values[$item->getUri()][$property->getUri()] = [$value];
+                return true;
             }
         );
         $this->validator->expects($this->exactly(2))->method('validateItem')
@@ -160,10 +183,14 @@ class BulkMetadataUpdateTaskTest extends TestCase
                     self::STATUS => ['action' => 'set', 'value' => 'new status'],
                 ],
             ]);
-        $this->events->expects($this->once())->method('trigger')->willReturnCallback(
-            function (ResourceUpdated $event) use (&$inTransaction): void {
+        $this->events->expects($this->exactly(2))->method('trigger')->willReturnCallback(
+            function ($event) use (&$inTransaction): void {
                 $this->assertFalse($inTransaction);
-                $this->assertSame(self::ITEM_B, $event->getResource()->getUri());
+                if ($event instanceof ResourceUpdated) {
+                    $this->assertSame(self::ITEM_B, $event->getResource()->getUri());
+                    return;
+                }
+                $this->assertInstanceOf(ItemUpdatedEvent::class, $event);
             }
         );
 
@@ -208,6 +235,7 @@ class BulkMetadataUpdateTaskTest extends TestCase
             $property = $this->createMock(Property::class);
             $property->method('getUri')->willReturn($uri);
             $property->method('getLabel')->willReturn($uri);
+            $property->method('isLgDependent')->willReturn(true);
             return $property;
         });
 

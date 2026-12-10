@@ -195,7 +195,7 @@ class BulkMetadataUpdateTask extends AbstractAction
         }
 
         return $persistence->transactional(
-            function () use ($item, $class, $user, $language, $requestedChanges, $model, $persistence): bool {
+            function () use ($item, $class, $user, $language, $requestedChanges, $model, $persistence): array {
                 // Hold the type rows so moving or deleting an item cannot race with its update.
                 $persistence->query(
                     'SELECT id FROM statements WHERE subject = ? AND predicate = ? FOR UPDATE',
