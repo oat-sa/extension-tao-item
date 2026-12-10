@@ -51,14 +51,10 @@ final class Version202612100939002141_taoItems extends AbstractMigration
         $this->addReport(Report::createInfo($message . '...'));
 
         try {
-            $report = $this->propagate(new SetRolesAccess())([
+            $this->runAction(new SetRolesAccess(), [
                 '--' . SetRolesAccess::OPTION_CONFIG,
                 self::CONFIG,
             ]);
-            if ($report->containsError()) {
-                throw new \RuntimeException($report->getMessage());
-            }
-            $this->addReport($report);
             $this->addReport(Report::createSuccess($message));
         } catch (Throwable $exception) {
             $this->addReport(Report::createError($message . ' failed: ' . $exception->getMessage()));
@@ -72,15 +68,11 @@ final class Version202612100939002141_taoItems extends AbstractMigration
         $this->addReport(Report::createInfo($message . '...'));
 
         try {
-            $report = $this->propagate(new SetRolesAccess())([
+            $this->runAction(new SetRolesAccess(), [
                 '--' . SetRolesAccess::OPTION_REVOKE,
                 '--' . SetRolesAccess::OPTION_CONFIG,
                 self::CONFIG,
             ]);
-            if ($report->containsError()) {
-                throw new \RuntimeException($report->getMessage());
-            }
-            $this->addReport($report);
             $this->addReport(Report::createSuccess($message));
         } catch (Throwable $exception) {
             $this->addReport(Report::createError($message . ' failed: ' . $exception->getMessage()));
