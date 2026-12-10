@@ -187,6 +187,21 @@ return [
         ],
         [
             AccessRule::GRANT,
+            TaoItemsRoles::ITEM_PROPERTIES_EDITOR,
+            ['ext' => 'taoItems', 'mod' => 'Items', 'act' => 'bulkMetadataForm'],
+        ],
+        [
+            AccessRule::GRANT,
+            TaoItemsRoles::ITEM_PROPERTIES_EDITOR,
+            ['ext' => 'taoItems', 'mod' => 'Items', 'act' => 'validateBulkMetadata'],
+        ],
+        [
+            AccessRule::GRANT,
+            TaoItemsRoles::ITEM_PROPERTIES_EDITOR,
+            ['ext' => 'taoItems', 'mod' => 'Items', 'act' => 'applyBulkMetadata'],
+        ],
+        [
+            AccessRule::GRANT,
             TaoItemsRoles::ITEM_REPLICATOR,
             ['ext' => 'taoItems', 'mod' => 'Items', 'act' => 'cloneInstance'],
         ],
