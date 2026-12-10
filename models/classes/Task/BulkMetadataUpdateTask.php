@@ -26,6 +26,7 @@ namespace oat\taoItems\model\Task;
 use common_persistence_SqlPersistence as SqlPersistence;
 use common_Utils as Utils;
 use core_kernel_classes_Class as ResourceClass;
+use core_kernel_classes_Property as Property;
 use core_kernel_classes_Resource as Resource;
 use core_kernel_persistence_smoothsql_Resource as SmoothResource;
 use core_kernel_persistence_smoothsql_SmoothModel as SmoothModel;
@@ -218,6 +219,7 @@ class BulkMetadataUpdateTask extends AbstractAction
 
                 $didChange = $this->persistChanges(
                     $model->getRdfsInterface()->getResourceImplementation(),
+                    $persistence,
                     $item,
                     $language,
                     $result['changes']
@@ -239,6 +241,7 @@ class BulkMetadataUpdateTask extends AbstractAction
 
     private function persistChanges(
         SmoothResource $storage,
+        SqlPersistence $persistence,
         Resource $item,
         string $language,
         array $changes
@@ -248,6 +251,9 @@ class BulkMetadataUpdateTask extends AbstractAction
             $property = $item->getProperty($uri);
             $options = ['lg' => $property->isLgDependent() ? $language : ''];
             $oldValues = $storage->getPropertyValues($item, $property, $options);
+            if ($property->isLgDependent() && $language !== '') {
+                $oldValues = $this->getValuesForLanguage($storage, $persistence, $item, $property, $language);
+            }
             $newValues = $change['action'] === 'set' ? (array) $change['value'] : [];
             if ($oldValues === $newValues) {
                 continue;
@@ -255,15 +261,17 @@ class BulkMetadataUpdateTask extends AbstractAction
 
             if ($oldValues !== []) {
                 if ($property->isLgDependent()) {
-                    $storage->removePropertyValueByLg($item, $property, '');
-                    if ($language !== '') {
-                        $storage->removePropertyValueByLg($item, $property, $language);
-                    }
+                    // Clearing or setting a language-specific value only changes that language.
+                    // The untagged row remains as the fallback when the submitted language is non-empty.
+                    $storage->removePropertyValueByLg($item, $property, $language);
                 } else {
                     $storage->removePropertyValues($item, $property);
                 }
 
-                if ($storage->getPropertyValues($item, $property, $options) !== []) {
+                $remainingValues = $property->isLgDependent() && $language !== ''
+                    ? $this->getValuesForLanguage($storage, $persistence, $item, $property, $language)
+                    : $storage->getPropertyValues($item, $property, $options);
+                if ($remainingValues !== []) {
                     throw new DomainException(
                         __('The existing value of %s could not be removed.', $property->getLabel())
                     );
@@ -279,6 +287,23 @@ class BulkMetadataUpdateTask extends AbstractAction
         }
 
         return $didChange;
+    }
+
+    private function getValuesForLanguage(
+        SmoothResource $storage,
+        SqlPersistence $persistence,
+        Resource $item,
+        Property $property,
+        string $language
+    ): array {
+        $values = [];
+        foreach ($storage->getRdfTriples($item)->sequence as $triple) {
+            if ($triple->predicate === $property->getUri() && $triple->lg === $language) {
+                $values[] = $persistence->getPlatform()->getPhpTextValue($triple->object);
+            }
+        }
+
+        return $values;
     }
 
     private function createResult(int $processed, int $succeeded, array $failures, array $notificationWarnings): Report
