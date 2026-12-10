@@ -65,9 +65,9 @@ class taoItems_actions_Items extends tao_actions_SaSModule
     /**
      * @return EventManager
      */
-    protected function getEventManager()
+    private function getEventManager(): EventManager
     {
-        return $this->getServiceLocator()->get(EventManager::SERVICE_ID);
+        return $this->getPsrContainer()->get(EventManager::SERVICE_ID);
     }
 
     /**
@@ -352,7 +352,7 @@ class taoItems_actions_Items extends tao_actions_SaSModule
         [$items, $selection] = $this->getBulkMetadataRequest();
         $form = new BulkMetadataForm(
             $this->getItemPropertiesFormFactory(),
-            $this->getServiceLocator()->get(ElementMapFactory::class)
+            $this->getPsrContainer()->get(ElementMapFactory::class)
         );
 
         $fields = $form->getFields($items, $this->getSession()->getInterfaceLanguage());
