@@ -140,7 +140,7 @@ class BulkMetadataChangesTest extends TestCase
         $form = $this->createMock(Form::class);
         $form->method('getElements')->willReturn([$parent, $child]);
         $form->expects($this->once())->method('getValue')->with($parentName)
-            ->willReturnCallback(static fn (): string => $parent->getEvaluatedValue());
+            ->willReturnCallback(static fn(): string => $parent->getEvaluatedValue());
         $factory = $this->createMock(ItemPropertiesFormFactory::class);
         $factory->method('getOptions')->willReturn([]);
         $item = $this->createMock(Resource::class);
@@ -155,12 +155,12 @@ class BulkMetadataChangesTest extends TestCase
         $collection = new ValueCollection($rangeUri, new Value(1, $childUri, 'Botany'));
         $valueCollections = $this->createMock(ValueCollectionService::class);
         $valueCollections->expects($this->once())->method('findAll')->with($this->callback(
-            static fn (ValueCollectionSearchInput $input): bool =>
-                $input->getSearchRequest()->getPropertyUri() === self::PROPERTY_URI
+            static fn(ValueCollectionSearchInput $input): bool =>
+            $input->getSearchRequest()->getPropertyUri() === self::PROPERTY_URI
                 && $input->getSearchRequest()->getParentListValues() === [self::LIST_VALUE_URI]
         ))->willReturn($collection);
 
-        $result = (new BulkMetadataChanges($factory, $valueCollections, static fn (): Form => $form))->validateItem(
+        $result = (new BulkMetadataChanges($factory, $valueCollections, static fn(): Form => $form))->validateItem(
             $range,
             $item,
             [
@@ -192,7 +192,13 @@ class BulkMetadataChangesTest extends TestCase
         $property->method('isMultiple')->willReturn(false);
         $item->method('getProperty')->willReturn($property);
 
-        return (new BulkMetadataChanges($factory, new ValueCollectionService(), static fn (): Form => $form))->validateItem(
+        $bulkMetadataChanges = new BulkMetadataChanges(
+            $factory,
+            new ValueCollectionService(),
+            static fn(): Form => $form
+        );
+
+        return $bulkMetadataChanges->validateItem(
             $this->createMock(ResourceClass::class),
             $item,
             [$change]
