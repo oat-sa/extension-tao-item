@@ -147,10 +147,9 @@ define(['jquery'], function ($) {
             return flush().then(() => {
                 assert.strictEqual(choiceCalls, 1, 'initial choice request failed');
                 assert.strictEqual(form.querySelector('[data-bulk-field-error]').textContent, '', 'the failed choice request leaves no invalid choice selected');
-                parentInput.value = 'parent://2';
                 parentInput.dispatchEvent(new Event('input', { bubbles: true }));
                 return flush(280).then(() => {
-                    assert.strictEqual(choiceCalls, 2, 'retry issues a new choice request');
+                    assert.strictEqual(choiceCalls, 2, 'retry issues a new choice request for the same parent value');
                     assert.strictEqual(child.querySelector('option[value="child://1"]').textContent, 'Child', 'retry populates choices');
                     ready();
                 });
