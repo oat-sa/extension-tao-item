@@ -193,7 +193,6 @@ define(['jquery', 'i18n', 'core/request', 'ui/feedback', 'ui/dialog/alert', 'uti
                     if (isActive() && dependent.version === version) {
                         dependent.pending = false;
                         select.disabled = false;
-                        updateDependentLists();
                         scheduleValidation();
                     }
                 });
