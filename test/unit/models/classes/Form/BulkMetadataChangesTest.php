@@ -142,7 +142,7 @@ class BulkMetadataChangesTest extends TestCase
         $form->expects($this->once())->method('getValue')->with($parentName)
             ->willReturnCallback(static fn (): string => $parent->getEvaluatedValue());
         $factory = $this->createMock(ItemPropertiesFormFactory::class);
-        $factory->method('createForBulkSelection')->willReturn($form);
+        $factory->method('getOptions')->willReturn([]);
         $item = $this->createMock(Resource::class);
         $property = $this->createMock(Property::class);
         $property->method('isMultiple')->willReturn(false);
@@ -160,7 +160,7 @@ class BulkMetadataChangesTest extends TestCase
                 && $input->getSearchRequest()->getParentListValues() === [self::LIST_VALUE_URI]
         ))->willReturn($collection);
 
-        $result = (new BulkMetadataChanges($factory, $valueCollections))->validateItem(
+        $result = (new BulkMetadataChanges($factory, $valueCollections, static fn (): Form => $form))->validateItem(
             $range,
             $item,
             [
@@ -186,13 +186,13 @@ class BulkMetadataChangesTest extends TestCase
         $form = $this->createMock(Form::class);
         $form->method('getElements')->willReturn([$field]);
         $factory = $this->createMock(ItemPropertiesFormFactory::class);
-        $factory->method('createForBulkSelection')->willReturn($form);
+        $factory->method('getOptions')->willReturn([]);
         $item = $this->createMock(Resource::class);
         $property = $this->createMock(Property::class);
         $property->method('isMultiple')->willReturn(false);
         $item->method('getProperty')->willReturn($property);
 
-        return (new BulkMetadataChanges($factory, new ValueCollectionService()))->validateItem(
+        return (new BulkMetadataChanges($factory, new ValueCollectionService(), static fn (): Form => $form))->validateItem(
             $this->createMock(ResourceClass::class),
             $item,
             [$change]

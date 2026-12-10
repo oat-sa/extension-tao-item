@@ -28,6 +28,7 @@ use core_kernel_classes_Resource as Resource;
 use oat\generis\model\OntologyRdfs;
 use oat\generis\test\TestCase;
 use oat\tao\helpers\form\ElementMapFactory;
+use Closure;
 use oat\taoItems\model\Form\BulkMetadataForm;
 use oat\taoItems\model\Form\ItemPropertiesFormFactory;
 use oat\taoItems\model\TaoItemOntology;
@@ -79,16 +80,13 @@ class BulkMetadataFormTest extends TestCase
         ];
         $widget = new Textbox($name);
         $widget->addValidator(new NotEmpty());
-        $factory = $this->createMock(ItemPropertiesFormFactory::class);
-        $factory->method('createForBulkSelection')->willReturnMap([
-            [$class, $firstItem, $first],
-            [$otherClass, $secondItem, $second],
-        ]);
+        $factory = $this->createFormFactory();
+        $formBuilder = $this->createFormBuilder($first, $second);
         $elements = $this->createMock(ElementMapFactory::class);
         $elements->method('withInstance')->willReturnSelf();
         $elements->expects($this->once())->method('create')->willReturn($widget);
 
-        $fields = (new BulkMetadataForm($factory, $elements))->getFields($items, 'en-US');
+        $fields = (new BulkMetadataForm($factory, $elements, $formBuilder))->getFields($items, 'en-US');
 
         $this->assertSame(
             [self::PROPERTY_URI => ['control' => $widget, 'canClear' => false, 'canSet' => true]],
@@ -113,12 +111,13 @@ class BulkMetadataFormTest extends TestCase
             ['class' => $this->createClass('http://example.test/items#Mathematics'), 'item' => $this->createItem()],
         ];
         $widget = new Combobox($name);
-        $factory = $this->createFormFactory($this->createForm($firstProperty), $this->createForm($secondProperty));
+        $factory = $this->createFormFactory();
+        $formBuilder = $this->createFormBuilder($this->createForm($firstProperty), $this->createForm($secondProperty));
         $elements = $this->createMock(ElementMapFactory::class);
         $elements->method('withInstance')->willReturnSelf();
         $elements->method('create')->willReturn($widget);
 
-        $fields = (new BulkMetadataForm($factory, $elements))->getFields($items, 'en-US');
+        $fields = (new BulkMetadataForm($factory, $elements, $formBuilder))->getFields($items, 'en-US');
 
         $this->assertSame(['b' => 'Biology'], $fields[self::PROPERTY_URI]['control']->getOptions());
         $this->assertTrue($fields[self::PROPERTY_URI]['canClear']);
@@ -128,7 +127,8 @@ class BulkMetadataFormTest extends TestCase
     {
         $class = $this->createClass(self::CLASS_URI);
         $otherClass = $this->createClass('http://example.test/items#Mathematics');
-        $factory = $this->createFormFactory(
+        $factory = $this->createFormFactory();
+        $formBuilder = $this->createFormBuilder(
             $this->createForm(new Textbox(Uri::encode(self::PROPERTY_URI))),
             $this->createForm(new Textbox(Uri::encode(self::OTHER_PROPERTY_URI)))
         );
@@ -136,7 +136,7 @@ class BulkMetadataFormTest extends TestCase
         $elements->method('withInstance')->willReturnSelf();
         $elements->expects($this->never())->method('create');
 
-        $this->assertSame([], (new BulkMetadataForm($factory, $elements))->getFields(
+        $this->assertSame([], (new BulkMetadataForm($factory, $elements, $formBuilder))->getFields(
             [
                 ['class' => $class, 'item' => $this->createItem()],
                 ['class' => $otherClass, 'item' => $this->createItem()],
@@ -169,11 +169,18 @@ class BulkMetadataFormTest extends TestCase
         return $form;
     }
 
-    private function createFormFactory(Form ...$forms): ItemPropertiesFormFactory
+    private function createFormFactory(): ItemPropertiesFormFactory
     {
         $factory = $this->createMock(ItemPropertiesFormFactory::class);
-        $factory->method('createForBulkSelection')->willReturnOnConsecutiveCalls(...$forms);
+        $factory->method('getOptions')->willReturn([]);
 
         return $factory;
+    }
+
+    private function createFormBuilder(Form ...$forms): Closure
+    {
+        return static function () use (&$forms): Form {
+            return array_shift($forms);
+        };
     }
 }

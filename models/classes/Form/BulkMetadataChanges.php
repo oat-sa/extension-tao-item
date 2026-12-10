@@ -43,14 +43,21 @@ use tao_helpers_form_elements_Password as Password;
 use tao_helpers_form_Form as Form;
 use tao_helpers_form_FormElement as FormElement;
 use tao_helpers_Uri as Uri;
+use tao_actions_form_Instance as InstanceForm;
+use Closure;
 use Throwable;
 
 class BulkMetadataChanges
 {
+    private Closure $instanceFormBuilder;
+
     public function __construct(
         private ItemPropertiesFormFactory $itemProperties,
-        private ValueCollectionService $valueCollections
+        private ValueCollectionService $valueCollections,
+        ?Closure $instanceFormBuilder = null
     ) {
+        $this->instanceFormBuilder = $instanceFormBuilder ?? fn (ResourceClass $class, Resource $item): Form =>
+            (new InstanceForm($class, $item, $this->itemProperties->getOptions()))->getForm();
     }
 
     public static function canSet(FormElement $field): bool
@@ -69,7 +76,7 @@ class BulkMetadataChanges
             return ['changes' => [], 'errors' => ['_form' => __('Select at least one change.')]];
         }
 
-        $form = $this->itemProperties->createForBulkSelection($class, $item);
+        $form = ($this->instanceFormBuilder)($class, $item);
         $fields = BulkMetadataForm::getEditableFields($form);
         $changes = [];
         $errors = [];

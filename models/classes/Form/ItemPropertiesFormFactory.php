@@ -51,21 +51,7 @@ class ItemPropertiesFormFactory
         return $form;
     }
 
-    public function createForBulkSelection(ResourceClass $class, Resource $item): Form
-    {
-        // The legacy container reads POST during construction. These source
-        // forms must instead represent the currently stored property values.
-        $input = $_POST;
-        try {
-            $_POST = [];
-            $container = new InstanceForm($class, $item, $this->getOptions());
-            return $container->getForm();
-        } finally {
-            $_POST = $input;
-        }
-    }
-
-    private function getOptions(): array
+    public function getOptions(): array
     {
         return [
             FormContainer::ATTRIBUTE_VALIDATORS => [
