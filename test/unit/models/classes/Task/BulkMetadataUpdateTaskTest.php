@@ -106,6 +106,7 @@ class BulkMetadataUpdateTaskTest extends TestCase
         ];
         $values = [self::ITEM_A => $original, self::ITEM_B => $original];
         $inTransaction = false;
+        $notificationEvents = [];
         $this->platform->method('getName')->willReturn('postgresql');
         $this->persistence->expects($this->exactly(2))->method('transactional')->willReturnCallback(
             static function (Closure $update) use (&$values, &$inTransaction): array {
@@ -184,13 +185,18 @@ class BulkMetadataUpdateTaskTest extends TestCase
                 ],
             ]);
         $this->events->expects($this->exactly(2))->method('trigger')->willReturnCallback(
-            function ($event) use (&$inTransaction): void {
-                $this->assertFalse($inTransaction);
+            function ($event) use (&$inTransaction, &$notificationEvents): void {
                 if ($event instanceof ResourceUpdated) {
-                    $this->assertSame(self::ITEM_B, $event->getResource()->getUri());
+                    $notificationEvents[] = [
+                        'uri' => $event->getResource()->getUri(),
+                        'inTransaction' => $inTransaction,
+                    ];
                     return;
                 }
-                $this->assertInstanceOf(ItemUpdatedEvent::class, $event);
+                $notificationEvents[] = [
+                    'uri' => $event->getItemUri(),
+                    'inTransaction' => $inTransaction,
+                ];
             }
         );
 
@@ -199,6 +205,10 @@ class BulkMetadataUpdateTaskTest extends TestCase
         $payload['itemClasses'] = [self::ITEM_A => $this->class->getUri(), self::ITEM_B => $otherClass->getUri()];
         $result = ($this->task)($payload);
 
+        $this->assertSame([
+            ['uri' => self::ITEM_B, 'inTransaction' => false],
+            ['uri' => self::ITEM_B, 'inTransaction' => false],
+        ], $notificationEvents);
         $this->assertSame($original, $values[self::ITEM_A]);
         $this->assertSame(['new subject'], $values[self::ITEM_B][self::SUBJECT]);
         $this->assertSame(['new status'], $values[self::ITEM_B][self::STATUS]);
