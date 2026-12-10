@@ -98,6 +98,19 @@ define([
         });
     });
 
+    binder.register('editBulkMetadata', function (actionContext) {
+        const selection = $(actionContext.tree).data('jstreeBulkSelection');
+        if (selection) {
+            return selection.openMetadataEditor(data => request({
+                url: this.url,
+                method: 'POST',
+                contentType: 'application/json',
+                dataType: 'html',
+                data: JSON.stringify(data)
+            }));
+        }
+    });
+
     binder.register('translateItem', function (actionContext) {
         section.current().updateContentBlock('<div class="main-container flex-container-full"></div>');
         const $container = $('.main-container', section.selected.panel);

@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+declare(strict_types=1);
 
 /**
  * This program is free software; you can redistribute it and/or
@@ -24,8 +26,6 @@
  *               2012-2018 (update and modification) Open Assessment Technologies SA (under the project TAO-PRODUCT);
  */
 
-declare(strict_types=1);
-
 use oat\oatbox\event\EventManager;
 use oat\generis\model\OntologyRdfs;
 use oat\tao\model\lock\LockManager;
@@ -34,17 +34,20 @@ use oat\tao\model\accessControl\PermissionChecker;
 use oat\tao\model\taskQueue\QueueDispatcherInterface;
 use oat\taoItems\model\Task\BulkDuplicateItemsTask;
 use oat\taoItems\model\Form\Modifier\FormModifierProxy;
+use oat\tao\helpers\form\ElementMapFactory;
+use oat\tao\model\Lists\Business\Service\ValueCollectionService;
+use oat\taoItems\model\Form\BulkMetadataChanges;
+use oat\taoItems\model\Form\BulkMetadataForm;
+use oat\taoItems\model\Form\ItemPropertiesFormFactory;
 use oat\taoItems\model\ItemModelStatus;
+use oat\taoItems\model\Task\BulkMetadataUpdateTask;
 use oat\tao\model\accessControl\Context;
 use oat\generis\model\OntologyAwareTrait;
 use oat\tao\model\resources\ResourceWatcher;
 use oat\oatbox\validator\ValidatorInterface;
 use oat\taoItems\model\event\ItemUpdatedEvent;
 use oat\taoItems\model\event\ItemContentViewEvent;
-use oat\tao\model\controller\SignedFormInstance;
 use oat\taoItems\model\event\ItemRdfUpdatedEvent;
-use oat\taoItems\model\Translation\Form\Modifier\TranslationFormModifierProxy;
-use tao_helpers_form_FormContainer as FormContainer;
 use oat\tao\model\Lists\Business\Validation\DependsOnPropertyValidator;
 
 /**
@@ -286,28 +289,7 @@ class taoItems_actions_Items extends tao_actions_SaSModule
 
             $hasWriteAccess = $this->hasWriteAccess($itemUri) && $this->hasWriteAccessByContext($context);
 
-            $formContainer = new SignedFormInstance(
-                $itemClass,
-                $item,
-                [
-                    FormContainer::CSRF_PROTECTION_OPTION => true,
-                    FormContainer::IS_DISABLED => !$hasWriteAccess,
-                    FormContainer::ATTRIBUTE_VALIDATORS => [
-                        'data-depends-on-property' => [
-                            $this->getDependsOnPropertyValidator(),
-                        ],
-                    ],
-                    FormContainer::FORM_MODIFIERS => [
-                        FormModifierProxy::class,
-                        TranslationFormModifierProxy::class,
-                    ],
-                ]
-            );
-            $myForm = $formContainer->getForm();
-
-            $myForm->setOptions([
-                'resourceType' => TaoOntology::ITEM_CLASS_URI
-            ]);
+            $myForm = $this->getItemPropertiesFormFactory()->createForEditing($itemClass, $item, $hasWriteAccess);
 
             if ($hasWriteAccess) {
                 if ($myForm->isSubmited() && $myForm->isValid()) {
@@ -358,6 +340,169 @@ class taoItems_actions_Items extends tao_actions_SaSModule
 
             $this->setView('Items/editItem.tpl');
         }
+    }
+
+    /**
+     * Prepare the editable property fields for the selected items.
+     *
+     * @requiresRight ids WRITE
+     */
+    public function bulkMetadataForm(): void
+    {
+        [$items, $selection] = $this->getBulkMetadataRequest();
+        $form = new BulkMetadataForm(
+            $this->getItemPropertiesFormFactory(),
+            $this->getServiceLocator()->get(ElementMapFactory::class)
+        );
+
+        $fields = $form->getFields($items, $this->getSession()->getInterfaceLanguage());
+        $classes = [];
+        foreach ($items as ['class' => $class]) {
+            $classes[$class->getUri()] = $class;
+        }
+
+        $this->setData('fields', $fields);
+        $this->setData('classCount', count($classes));
+        $this->setData('classLabel', count($classes) === 1 ? reset($classes)->getLabel() : null);
+        $this->setData('selection', $selection);
+        $this->setData('itemCount', count($items));
+        $this->setView('Items/bulkMetadataForm.tpl');
+    }
+
+    public function validateBulkMetadata(): void
+    {
+        [$items, , $changes] = $this->getBulkMetadataRequest();
+        $errors = $this->getBulkMetadataErrors($items, $changes);
+        $this->returnJson(['success' => $errors === [], 'errors' => $errors]);
+    }
+
+    public function applyBulkMetadata(): void
+    {
+        [$items, , $changes] = $this->getBulkMetadataRequest();
+        $errors = $this->getBulkMetadataErrors($items, $changes);
+        if ($errors !== []) {
+            $this->returnJson(['success' => false, 'errors' => $errors]);
+            return;
+        }
+
+        $taskChanges = [];
+        foreach ($changes as $change) {
+            $operation = [
+                'propertyUri' => $change['propertyUri'],
+                'action' => $change['action'],
+            ];
+            if ($change['action'] === 'set') {
+                $operation['input'] = array_map(
+                    static fn (array $input): array => ['name' => $input['name'], 'value' => $input['value']],
+                    $change['input']
+                );
+            }
+            $taskChanges[] = $operation;
+        }
+
+        try {
+            $queue = $this->getPsrContainer()->get(QueueDispatcherInterface::SERVICE_ID);
+            $task = $queue->createTask(
+                new BulkMetadataUpdateTask(),
+                [
+                    'itemClasses' => array_map(static fn (array $entry): string => $entry['class']->getUri(), $items),
+                    'itemIds' => array_keys($items),
+                    'changes' => $taskChanges,
+                    'dataLanguage' => $this->getSession()->getDataLanguage(),
+                ],
+                __('Edit metadata for %d items', count($items))
+            );
+            if (!$task->isEnqueued()) {
+                $this->returnJson(['success' => false, 'errorMessage' => __('Unable to queue metadata update.')]);
+                return;
+            }
+            $this->returnTaskJson($task);
+        } catch (Throwable $exception) {
+            $this->logError('Unable to queue bulk item metadata update.', ['exception' => $exception]);
+            $this->returnJson(['success' => false, 'errorMessage' => __('Unable to queue metadata update.')]);
+        }
+    }
+
+    private function getBulkMetadataRequest(): array
+    {
+        if (!$this->isRequestPost()) {
+            throw new common_exception_MethodNotAllowed();
+        }
+        $this->validateCsrf();
+
+        $context = new Context([
+            Context::PARAM_CONTROLLER => self::class,
+            Context::PARAM_ACTION => 'editItem',
+        ]);
+        if (!$this->hasWriteAccessByContext($context)) {
+            throw new common_exception_Unauthorized();
+        }
+
+        $request = $this->getPsrRequest();
+        $body = $request->getParsedBody();
+        if (
+            (!is_array($body) || $body === [])
+            && str_starts_with($request->getHeaderLine('Content-Type'), 'application/json')
+        ) {
+            $body = json_decode((string) $request->getBody(), true);
+        }
+        if (!is_array($body)) {
+            throw new common_exception_BadRequest(__('Invalid item selection.'));
+        }
+        $selection = $body['ids'] ?? null;
+        if (!is_array($selection) || $selection === []) {
+            throw new common_exception_BadRequest(__('Select at least one item.'));
+        }
+
+        $items = [];
+        $signedItems = [];
+        foreach ($selection as $entry) {
+            $id = $entry['id'] ?? null;
+            $signature = $entry['signature'] ?? null;
+            $expectedClass = $entry['classUri'] ?? $body['classUri'] ?? null;
+            if (!is_string($id) || !common_Utils::isUri($id) || !is_string($signature)) {
+                throw new common_exception_BadRequest(__('Invalid item selection.'));
+            }
+
+            $this->signatureValidator->checkSignature($signature, $id);
+            if (!$this->hasWriteAccess($id)) {
+                throw new common_exception_Unauthorized();
+            }
+            $this->validateInstanceRoot($id);
+
+            $item = $this->getResource($id);
+            $types = $item->getTypes();
+            if ($item->isClass() || count($types) !== 1) {
+                throw new common_exception_BadRequest(__('The selected item has no unambiguous class.'));
+            }
+            $class = reset($types);
+            if ($expectedClass !== null && $expectedClass !== $class->getUri()) {
+                throw new common_exception_BadRequest(__('A selected item has changed class. Select the items again.'));
+            }
+            $items[$id] = ['item' => $item, 'class' => $class];
+            $signedItems[$id] = ['id' => $id, 'signature' => $signature, 'classUri' => $class->getUri()];
+        }
+
+        $changes = $body['changes'] ?? [];
+        if (!is_array($changes)) {
+            throw new common_exception_BadRequest(__('Invalid metadata changes.'));
+        }
+
+        return [$items, array_values($signedItems), $changes];
+    }
+
+    private function getBulkMetadataErrors(array $items, array $changes): array
+    {
+        $validator = new BulkMetadataChanges(
+            $this->getItemPropertiesFormFactory(),
+            $this->getPsrContainer()->get(ValueCollectionService::class)
+        );
+        $errors = [];
+        foreach ($items as ['class' => $class, 'item' => $item]) {
+            $errors += $validator->validateItem($class, $item, $changes)['errors'];
+        }
+
+        return $errors;
     }
 
     /**
@@ -510,6 +655,11 @@ class taoItems_actions_Items extends tao_actions_SaSModule
                 $this->setData('errorMsg', $errorMsg);
             }
         }
+    }
+
+    private function getItemPropertiesFormFactory(): ItemPropertiesFormFactory
+    {
+        return new ItemPropertiesFormFactory($this->getDependsOnPropertyValidator());
     }
 
     private function getDependsOnPropertyValidator(): ValidatorInterface
