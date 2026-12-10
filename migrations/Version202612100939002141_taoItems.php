@@ -1,5 +1,4 @@
 <?php
-declare(strict_types=1);
 
 /**
  * This program is free software; you can redistribute it and/or
@@ -18,6 +17,8 @@ declare(strict_types=1);
  *
  * Copyright (c) 2026 (original work) Open Assessment Technologies SA;
  */
+
+declare(strict_types=1);
 
 namespace oat\taoItems\migrations;
 

@@ -1,9 +1,5 @@
 <?php
 
-declare(strict_types=1);
-declare(strict_types=1);
-
-// phpcs:ignore PSR12.Files.FileHeader.IncorrectOrder -- strict_types must precede the license header.
 /**
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -27,6 +23,8 @@ declare(strict_types=1);
  *                         (under the project TAO-SUSTAIN & TAO-DEV);
  *               2012-2026 (update and modification) Open Assessment Technologies SA (under the project TAO-PRODUCT);
  */
+
+declare(strict_types=1);
 
 use oat\oatbox\event\EventManager;
 use oat\generis\model\OntologyRdfs;
