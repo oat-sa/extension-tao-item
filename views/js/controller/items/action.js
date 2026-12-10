@@ -109,6 +109,7 @@ define([
                 data: JSON.stringify(data)
             }));
         }
+        alertDialog(__('No item selection is available.'));
     });
 
     binder.register('translateItem', function (actionContext) {
