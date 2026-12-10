@@ -1,6 +1,8 @@
 <?php
+
 declare(strict_types=1);
 
+// phpcs:ignore PSR12.Files.FileHeader.IncorrectOrder -- strict_types must precede the license header.
 /**
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
