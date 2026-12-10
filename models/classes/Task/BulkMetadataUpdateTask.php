@@ -45,6 +45,7 @@ use oat\tao\model\Lists\Business\Service\ValueCollectionService;
 use oat\tao\model\Lists\Business\Validation\DependsOnPropertyValidator;
 use oat\tao\model\lock\LockManager;
 use oat\tao\model\TaoOntology;
+use oat\taoItems\model\event\ItemUpdatedEvent;
 use oat\taoItems\model\Form\BulkMetadataChanges;
 use oat\taoItems\model\Form\ItemPropertiesFormFactory;
 use Psr\Container\ContainerInterface;
@@ -88,7 +89,7 @@ class BulkMetadataUpdateTask extends AbstractAction
                 }
 
                 $item = $ontology->getResource($itemId);
-                $didChange = $this->updateItem($item, $class, $user, $params['dataLanguage'], $params['changes']);
+                $result = $this->updateItem($item, $class, $user, $params['dataLanguage'], $params['changes']);
             } catch (DomainException $exception) {
                 $failures[] = ['id' => $itemId, 'message' => $exception->getMessage()];
                 continue;
@@ -99,7 +100,19 @@ class BulkMetadataUpdateTask extends AbstractAction
             }
 
             ++$succeeded;
-            if ($didChange) {
+            if ($result['didChange']) {
+                try {
+                    $this->getEventManager()->trigger(new ItemUpdatedEvent($item->getUri(), $result['changes']));
+                } catch (Throwable $exception) {
+                    $this->logWarning(
+                        'Bulk item metadata was saved but notification failed.',
+                        ['itemId' => $itemId, 'exception' => $exception]
+                    );
+                    $notificationWarnings[] = __(
+                        'Metadata was saved for %s but the update notification failed.',
+                        $itemId
+                    );
+                }
                 try {
                     $this->getEventManager()->trigger(new ResourceUpdated($item));
                 } catch (Throwable $exception) {
@@ -164,7 +177,7 @@ class BulkMetadataUpdateTask extends AbstractAction
         User $user,
         string $language,
         array $requestedChanges
-    ): bool {
+    ): array {
         $permissionChecker = $this->getPermissionChecker();
         if (!$permissionChecker->hasWriteAccess($item->getUri(), $user)) {
             throw new DomainException(__('You no longer have permission to edit this item.'));
@@ -203,12 +216,14 @@ class BulkMetadataUpdateTask extends AbstractAction
                     throw new DomainException(implode(' ', array_unique(array_values($result['errors']))));
                 }
 
-                return $this->persistChanges(
+                $didChange = $this->persistChanges(
                     $model->getRdfsInterface()->getResourceImplementation(),
                     $item,
                     $language,
                     $result['changes']
                 );
+
+                return ['didChange' => $didChange, 'changes' => $result['changes']];
             }
         );
     }
