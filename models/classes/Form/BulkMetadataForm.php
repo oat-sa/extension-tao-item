@@ -39,9 +39,13 @@ use tao_helpers_form_elements_ReadonlyLiteral as ReadonlyLiteral;
 use tao_helpers_form_Form as Form;
 use tao_helpers_form_FormElement as FormElement;
 use tao_helpers_Uri as Uri;
+use tao_actions_form_Instance as InstanceForm;
+use Closure;
 
 final class BulkMetadataForm
 {
+    private Closure $instanceFormBuilder;
+
     private const SYSTEM_PROPERTIES = [
         OntologyRdf::RDF_TYPE,
         OntologyRdfs::RDFS_LABEL,
@@ -60,8 +64,11 @@ final class BulkMetadataForm
 
     public function __construct(
         private ItemPropertiesFormFactory $itemProperties,
-        private ElementMapFactory $elementFactory
+        private ElementMapFactory $elementFactory,
+        ?Closure $instanceFormBuilder = null
     ) {
+        $this->instanceFormBuilder = $instanceFormBuilder ?? fn (ResourceClass $class, Resource $item): Form =>
+            (new InstanceForm($class, $item, $this->itemProperties->getOptions()))->getForm();
     }
 
     /**
@@ -76,7 +83,7 @@ final class BulkMetadataForm
 
         $fieldsByItem = [];
         foreach ($items as ['class' => $class, 'item' => $item]) {
-            $fieldsByItem[] = self::getEditableFields($this->itemProperties->createForBulkSelection($class, $item));
+            $fieldsByItem[] = self::getEditableFields(($this->instanceFormBuilder)($class, $item));
         }
 
         $commonFields = array_intersect_key(...$fieldsByItem);
