@@ -181,13 +181,11 @@ class BulkMetadataUpdateTaskTest extends TestCase
         $this->assertSame(self::ITEM_A, $result->getData()['failures'][0]['id']);
     }
 
-    public function testRejectsMyisamBeforeWriting(): void
+    public function testRejectsMysqlBeforeWriting(): void
     {
         $this->configureServices($this->createItem(self::ITEM_A));
         $this->platform->method('getName')->willReturn('mysql');
-        $result = $this->createMock(Result::class);
-        $result->method('fetchOne')->willReturn('MyISAM');
-        $this->persistence->expects($this->once())->method('query')->willReturn($result);
+        $this->persistence->expects($this->never())->method('query');
         $this->persistence->expects($this->never())->method('transactional');
         $this->validator->expects($this->never())->method('validateItem');
         $this->events->expects($this->never())->method('trigger');
