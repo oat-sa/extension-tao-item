@@ -64,7 +64,7 @@ class BulkDuplicateItemsTask extends AbstractAction
                 }
 
                 $item = $ontology->getResource($id);
-                if ($item->isClass() || !$item->isInstanceOf($class)) {
+                if ($item->isClass() || !$item->hasType($class)) {
                     throw new DomainException(__('The selected item has changed. Select the items again.'));
                 }
                 $permissionChecker = $this->getPermissionChecker();
