@@ -184,7 +184,12 @@ class taoItems_actions_Items extends tao_actions_SaSModule
                 throw new common_exception_BadRequest(__('Invalid item selection.'));
             }
             $this->signatureValidator->checkSignature($signature, $id);
-            if (!$this->getPsrContainer()->get(PermissionChecker::class)->hasReadAccess($id, $this->getSession()->getUser())) {
+            if (
+                !$this->getPsrContainer()->get(PermissionChecker::class)->hasReadAccess(
+                    $id,
+                    $this->getSession()->getUser()
+                )
+            ) {
                 throw new common_exception_Unauthorized();
             }
             $this->validateInstanceRoot($id);

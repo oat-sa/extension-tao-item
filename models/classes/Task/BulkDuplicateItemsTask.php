@@ -68,7 +68,10 @@ class BulkDuplicateItemsTask extends AbstractAction
                     throw new DomainException(__('The selected item has changed. Select the items again.'));
                 }
                 $permissionChecker = $this->getPermissionChecker();
-                if (!$permissionChecker->hasReadAccess($id, $user) || !$permissionChecker->hasWriteAccess($classUri, $user)) {
+                if (
+                    !$permissionChecker->hasReadAccess($id, $user)
+                    || !$permissionChecker->hasWriteAccess($classUri, $user)
+                ) {
                     throw new DomainException(__('You no longer have permission to duplicate this item.'));
                 }
 
