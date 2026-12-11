@@ -120,6 +120,17 @@ class taoItems_actions_Items extends tao_actions_SaSModule
     }
 
     /**
+     * Copy multiple items to a destination.
+     *
+     * @see tao_actions_RdfController::copyAll()
+     * @requiresRight ids WRITE
+     */
+    public function copyAll()
+    {
+        return parent::copyAll();
+    }
+
+    /**
      * Queue duplication for a multi-selection of items.
      *
      * @requiresRight ids WRITE
