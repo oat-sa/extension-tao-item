@@ -43,11 +43,15 @@ class BulkDuplicateItemsTask extends AbstractAction
 
         foreach ($ids as $id) {
             try {
-                if (!$this->getActionAccessControl()->contextHasWriteAccess(new Context([
-                    Context::PARAM_CONTROLLER => \taoItems_actions_Items::class,
-                    Context::PARAM_ACTION => 'cloneInstance',
-                    Context::PARAM_USER => $user,
-                ]))) {
+                if (
+                    !$this->getActionAccessControl()->contextHasWriteAccess(
+                        new Context([
+                            Context::PARAM_CONTROLLER => \taoItems_actions_Items::class,
+                            Context::PARAM_ACTION => 'cloneInstance',
+                            Context::PARAM_USER => $user,
+                        ])
+                    )
+                ) {
                     throw new DomainException(__('You no longer have permission to duplicate items.'));
                 }
 
@@ -154,8 +158,12 @@ class BulkDuplicateItemsTask extends AbstractAction
         }
 
         foreach ($params['itemIds'] as $id) {
-            if (!is_string($id) || !Utils::isUri($id) || !is_string($params['itemClasses'][$id] ?? null)
-                || !Utils::isUri($params['itemClasses'][$id])) {
+            if (
+                !is_string($id)
+                || !Utils::isUri($id)
+                || !is_string($params['itemClasses'][$id] ?? null)
+                || !Utils::isUri($params['itemClasses'][$id])
+            ) {
                 return false;
             }
         }
