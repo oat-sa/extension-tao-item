@@ -11,9 +11,9 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ * Foundation, Inc., 31 Milk St # 960789 Boston, MA 02196 USA
  *
- * Copyright (c) 2014 - 2024 (original work) Open Assessment Technologies SA
+ * Copyright (c) 2014-2026 (original work) Open Assessment Technologies SA;
  *
  */
 define([
@@ -96,6 +96,20 @@ define([
             feedback().error(error.message || __('Unable to queue item duplication.'));
             throw error;
         });
+    });
+
+    binder.register('editBulkMetadata', function (actionContext) {
+        const selection = $(actionContext.tree).data('jstreeBulkSelection');
+        if (selection) {
+            return selection.openMetadataEditor(data => request({
+                url: this.url,
+                method: 'POST',
+                contentType: 'application/json',
+                dataType: 'html',
+                data: JSON.stringify(data)
+            }));
+        }
+        alertDialog(__('No item selection is available.'));
     });
 
     binder.register('translateItem', function (actionContext) {
