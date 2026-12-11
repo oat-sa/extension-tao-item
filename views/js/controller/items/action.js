@@ -68,6 +68,36 @@ define([
 
     const logger = loggerFactory('taoItems/actions');
 
+    binder.register('bulkDuplicate', function (actionContexts) {
+        const contexts = _.castArray(actionContexts || []);
+        const ids = contexts.map(context => ({
+            id: context.id,
+            signature: context.signature,
+            classUri: context.classUri ? uri.decode(context.classUri) : undefined
+        }));
+
+        if (!ids.length) {
+            feedback().error(__('Select at least one item to duplicate.'));
+            return Promise.reject(new Error(__('No items selected.')));
+        }
+
+        return request({
+            url: this.url,
+            method: 'POST',
+            data: { ids },
+            dataType: 'json'
+        }).then(response => {
+            if (!response.success) {
+                throw new Error(response.errorMessage || __('Unable to queue item duplication.'));
+            }
+            feedback().success(__('Item duplication has been queued.'));
+            return response;
+        }).catch(error => {
+            feedback().error(error.message || __('Unable to queue item duplication.'));
+            throw error;
+        });
+    });
+
     binder.register('translateItem', function (actionContext) {
         section.current().updateContentBlock('<div class="main-container flex-container-full"></div>');
         const $container = $('.main-container', section.selected.panel);

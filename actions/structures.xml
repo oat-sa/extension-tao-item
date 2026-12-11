@@ -45,6 +45,9 @@
                     <action id="item-delete-all" name="Delete" url="/taoItems/Items/deleteAll" context="resource" multiple="true" group="tree" binding="removeNodes" weight="4">
                         <icon id="icon-bin"/>
                     </action>
+                    <action id="item-export-all" name="Export" url="/taoItems/ItemExport/index" context="resource" multiple="true" group="tree" binding="export" weight="5">
+                        <icon id="icon-export"/>
+                    </action>
                     <action id="item-move" name="Move" url="/taoItems/Items/moveInstance" context="instance" group="none" binding="moveNode">
                         <icon id="icon-move-item"/>
                     </action>
@@ -57,7 +60,13 @@
                     <action id="item-duplicate" name="Duplicate" url="/taoItems/Items/cloneInstance" context="instance" group="tree" binding="duplicateNode" weight="7">
                         <icon id="icon-duplicate"/>
                     </action>
+                    <action id="item-duplicate-all" name="Duplicate" url="/taoItems/Items/bulkDuplicate" context="resource" multiple="true" group="tree" binding="bulkDuplicate" weight="7">
+                        <icon id="icon-duplicate"/>
+                    </action>
                     <action id="item-copy-to" name="Copy To" url="/taoItems/Items/copyInstance" context="instance" group="tree" binding="copyTo" weight="8">
+                        <icon id="icon-copy"/>
+                    </action>
+                    <action id="item-copy-all" name="Copy To" url="/taoItems/Items/copyAll" context="resource" multiple="true" group="tree" binding="copyTo" weight="8.5">
                         <icon id="icon-copy"/>
                     </action>
                     <action id="class-copy-to" name="Copy To" url="/taoItems/Items/copyClass" context="class" group="tree" binding="copyClassTo" weight="9">
