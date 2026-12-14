@@ -80,6 +80,7 @@ class BulkDuplicateItemsTask extends AbstractAction
             } catch (DomainException $exception) {
                 $failures[] = ['id' => $id, 'message' => $exception->getMessage()];
             } catch (Throwable $exception) {
+                // XDEBUG_BREAKPOINT: inspect the exception and stack trace here.
                 $this->logError('Bulk item duplication failed.', ['itemId' => $id, 'exception' => $exception]);
                 $failures[] = ['id' => $id, 'message' => __('The item could not be duplicated.')];
             }
