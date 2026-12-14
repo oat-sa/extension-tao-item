@@ -215,7 +215,7 @@ class taoItems_actions_Items extends tao_actions_SaSModule
                     $binder = new tao_models_classes_dataBinding_GenerisFormDataBinder($item);
                     $item = $binder->bind($properties);
 
-                    $this->getEventManager()->trigger(new ItemUpdatedEvent($item->getUri(), $properties));
+                    $this->getEventManager()->trigger(new ItemUpdatedEvent($item->getUri(), $properties, true));
                     $this->getEventManager()->trigger(new ItemRdfUpdatedEvent($item->getUri(), $properties));
 
                     // If item label has been changed, do not use getLabel() to prevent cached value from lazy loading
