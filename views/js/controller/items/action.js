@@ -30,6 +30,7 @@ define([
     'core/logger',
     'core/request',
     'ui/feedback',
+    'ui/taskQueue/taskQueue',
     'ui/dialog/confirm',
     'ui/dialog/alert',
     'ui/dialog/confirmDelete',
@@ -54,6 +55,7 @@ define([
     loggerFactory,
     request,
     feedback,
+    taskQueue,
     confirmDialog,
     alertDialog,
     confirmDeleteDialog,
@@ -90,7 +92,19 @@ define([
             if (!response.success) {
                 throw new Error(response.errorMessage || __('Unable to queue item duplication.'));
             }
-            feedback().success(__('Item duplication has been queued.'));
+            const task = response.data && response.data.task;
+            if (!task || !task.id) {
+                throw new Error(__('Unable to queue item duplication.'));
+            }
+            const queuedTask = Object.assign({}, task, {
+                status: task.status === 'Queued' ? 'created' : task.status,
+                taskLabel: task.taskLabel || __('Duplicate %d items', ids.length)
+            });
+            const infoBox = feedback(null, {
+                encodeHtml: false,
+                timeout: { info: 8000 }
+            }).info(__('Task %s has been moved to the background.', queuedTask.taskLabel));
+            taskQueue.trigger('taskcreated', { task: queuedTask, sourceDom: infoBox.getElement() });
             return response;
         }).catch(error => {
             feedback().error(error.message || __('Unable to queue item duplication.'));
