@@ -66,13 +66,14 @@ class BulkDuplicateItemsTask extends AbstractAction
 
                 $item = $ontology->getResource($id);
                 $itemTypes = $item->getTypes();
+                $itemTypeUris = array_map(
+                    static fn(core_kernel_classes_Class $type): string => $type->getUri(),
+                    $itemTypes
+                );
                 if (
                     $item->isClass()
-                    || !in_array(
-                        $classUri,
-                        array_map(static fn(core_kernel_classes_Class $type): string => $type->getUri(), $itemTypes),
-                        true
-                    )
+                    || count($itemTypeUris) !== 1
+                    || $itemTypeUris[0] !== $classUri
                 ) {
                     throw new DomainException(__('The selected item has changed. Select the items again.'));
                 }
