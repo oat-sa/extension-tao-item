@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace oat\taoItems\model\Task;
 
+use core_kernel_classes_Class;
 use common_Utils as Utils;
 use DomainException;
 use oat\generis\model\data\Ontology;
@@ -73,7 +74,7 @@ class BulkDuplicateItemsTask extends AbstractAction
                 if (
                     $item->isClass()
                     || count($itemTypeUris) !== 1
-                    || $itemTypeUris[0] !== $classUri
+                    || reset($itemTypeUris) !== $classUri
                 ) {
                     throw new DomainException(__('The selected item has changed. Select the items again.'));
                 }
