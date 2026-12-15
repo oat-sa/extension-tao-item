@@ -42,6 +42,7 @@ class BulkDuplicateItemsTask extends AbstractAction
         $succeeded = 0;
 
         foreach ($ids as $id) {
+            $completedCopies = [];
             try {
                 if (
                     !$this->getActionAccessControl()->contextHasWriteAccess(
@@ -75,13 +76,23 @@ class BulkDuplicateItemsTask extends AbstractAction
                     throw new DomainException(__('You no longer have permission to duplicate this item.'));
                 }
 
-                $this->duplicateItemAndTranslations($id, $classUri);
+                $this->duplicateItemAndTranslations($id, $classUri, $completedCopies);
                 ++$succeeded;
-            } catch (DomainException $exception) {
-                $failures[] = ['id' => $id, 'message' => $exception->getMessage()];
             } catch (Throwable $exception) {
-                $this->logError('Bulk item duplication failed.', ['itemId' => $id, 'exception' => $exception]);
-                $failures[] = ['id' => $id, 'message' => __('The item could not be duplicated.')];
+                if (!$exception instanceof DomainException) {
+                    $this->logError('Bulk item duplication failed.', ['itemId' => $id, 'exception' => $exception]);
+                }
+                $failure = [
+                    'id' => $id,
+                    'message' => $exception instanceof DomainException
+                        ? $exception->getMessage()
+                        : __('The item could not be duplicated.'),
+                ];
+                if ($completedCopies !== []) {
+                    $failure['completedCopies'] = $completedCopies;
+                    $failure['message'] .= ' ' . __('Some copies were created before the failure.');
+                }
+                $failures[] = $failure;
             }
         }
 
@@ -98,14 +109,17 @@ class BulkDuplicateItemsTask extends AbstractAction
             : ($failures === [] ? Report::createSuccess($message, $data) : Report::createWarning($message, $data));
 
         foreach ($failures as $failure) {
-            $report->add(Report::createWarning(__('%s: %s', $failure['id'], $failure['message'])));
+            $report->add(Report::createWarning(__('%s: %s', $failure['id'], $failure['message']), $failure));
         }
 
         return $report;
     }
 
-    private function duplicateItemAndTranslations(string $itemUri, string $classUri): void
-    {
+    private function duplicateItemAndTranslations(
+        string $itemUri,
+        string $classUri,
+        array &$completedCopies
+    ): void {
         $translations = $this->getTranslationRepository()->find(new ResourceTranslationQuery([$itemUri]));
         $permissionChecker = $this->getPermissionChecker();
         $user = $this->getSessionService()->getCurrentSession()->getUser();
@@ -126,17 +140,21 @@ class BulkDuplicateItemsTask extends AbstractAction
             $translationResources[] = [$translationResource, $translationClassUri];
         }
 
-        $itemCopyUri = $this->copyResource($itemUri, $classUri);
+        $itemCopyUri = $this->copyResource($itemUri, $classUri, $completedCopies);
         $originProperty = $this->getOntology()->getProperty(TaoOntology::PROPERTY_TRANSLATION_ORIGINAL_RESOURCE_URI);
 
         foreach ($translationResources as [$translationResource, $translationClassUri]) {
-            $translationCopyUri = $this->copyResource($translationResource->getUri(), $translationClassUri);
+            $translationCopyUri = $this->copyResource(
+                $translationResource->getUri(),
+                $translationClassUri,
+                $completedCopies
+            );
             $translationCopy = $this->getOntology()->getResource($translationCopyUri);
             $translationCopy->editPropertyValues($originProperty, $itemCopyUri);
         }
     }
 
-    private function copyResource(string $resourceUri, string $classUri): string
+    private function copyResource(string $resourceUri, string $classUri, array &$completedCopies): string
     {
         $result = $this->getResourceTransfer()->transfer(new ResourceTransferCommand(
             $resourceUri,
@@ -146,7 +164,10 @@ class BulkDuplicateItemsTask extends AbstractAction
             [ResourceTransferCommand::OPTION_INCREMENT_LABEL => true]
         ));
 
-        return $result->getDestination();
+        $destinationUri = $result->getDestination();
+        $completedCopies[$resourceUri] = $destinationUri;
+
+        return $destinationUri;
     }
 
     private function hasValidSelection($params): bool
