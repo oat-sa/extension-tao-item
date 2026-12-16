@@ -42,6 +42,21 @@ class BulkDuplicateItemsTask extends AbstractAction
         $failures = [];
         $succeeded = 0;
 
+        foreach ($params['selectedClassIds'] ?? [] as $classId) {
+            try {
+                $this->duplicateClass($classId, $params['selectedClasses'][$classId]['parent']);
+                ++$succeeded;
+            } catch (Throwable $exception) {
+                $this->logError('Bulk item class duplication failed.', ['classId' => $classId, 'exception' => $exception]);
+                $failures[] = [
+                    'id' => $classId,
+                    'message' => $exception instanceof DomainException
+                        ? $exception->getMessage()
+                        : __('The class could not be duplicated.'),
+                ];
+            }
+        }
+
         foreach ($ids as $id) {
             $completedCopies = [];
             try {
@@ -106,7 +121,7 @@ class BulkDuplicateItemsTask extends AbstractAction
             }
         }
 
-        $processed = count($ids);
+        $processed = count($ids) + count($params['selectedClassIds'] ?? []);
         $data = [
             'processed' => $processed,
             'succeeded' => $succeeded,
@@ -123,6 +138,31 @@ class BulkDuplicateItemsTask extends AbstractAction
         }
 
         return $report;
+    }
+
+    private function duplicateClass(string $classUri, string $parentUri): void
+    {
+        $ontology = $this->getOntology();
+        $class = $ontology->getClass($classUri);
+        $parent = $ontology->getClass($parentUri);
+        $currentParent = current($class->getParentClasses());
+        $user = $this->getSessionService()->getCurrentSession()->getUser();
+        $permissions = $this->getPermissionChecker();
+
+        if (!$currentParent || $currentParent->getUri() !== $parentUri) {
+            throw new DomainException(__('The selected class has changed parent. Select the classes again.'));
+        }
+        if (!$permissions->hasReadAccess($classUri, $user) || !$permissions->hasWriteAccess($parentUri, $user)) {
+            throw new DomainException(__('You no longer have permission to duplicate this class.'));
+        }
+
+        $this->getResourceTransfer()->transfer(new ResourceTransferCommand(
+            $classUri,
+            $parentUri,
+            ResourceTransferCommand::ACL_KEEP_ORIGINAL,
+            ResourceTransferCommand::TRANSFER_MODE_COPY,
+            [ResourceTransferCommand::OPTION_INCREMENT_LABEL => true]
+        ));
     }
 
     private function duplicateItemAndTranslations(
@@ -185,10 +225,23 @@ class BulkDuplicateItemsTask extends AbstractAction
         if (
             !is_array($params)
             || !is_array($params['itemIds'] ?? null)
-            || $params['itemIds'] === []
             || !is_array($params['itemClasses'] ?? null)
+            || !is_array($params['selectedClassIds'] ?? null)
+            || !is_array($params['selectedClasses'] ?? null)
+            || ($params['itemIds'] === [] && $params['selectedClassIds'] === [])
         ) {
             return false;
+        }
+
+        foreach ($params['selectedClassIds'] as $classId) {
+            if (
+                !is_string($classId)
+                || !Utils::isUri($classId)
+                || !is_string($params['selectedClasses'][$classId]['parent'] ?? null)
+                || !Utils::isUri($params['selectedClasses'][$classId]['parent'])
+            ) {
+                return false;
+            }
         }
 
         foreach ($params['itemIds'] as $id) {

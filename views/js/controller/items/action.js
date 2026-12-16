@@ -83,12 +83,33 @@ define([
             return Promise.reject(new Error(__('No items selected.')));
         }
 
-        return request({
+        return new Promise((resolve, reject) => {
+            confirmDialog(
+                `<h2>${__('Duplicate selected resources?')}</h2><p>${__('Duplicates will appear alongside the originals, including related language versions.')}</p>`,
+                () => {
+                    const tree = contexts[0] && contexts[0].tree;
+                    const bulkSelection = tree && $(tree).data('jstreeBulkSelection');
+                    if (bulkSelection) {
+                        bulkSelection.clearSelection();
+                    }
+                    resolve();
+                },
+                () => reject(new Error(__('Duplication cancelled.'))),
+                {
+                    buttons: {
+                        labels: {
+                            ok: __('Duplicate'),
+                            cancel: __('Cancel')
+                        }
+                    }
+                }
+            );
+        }).then(() => request({
             url: this.url,
             method: 'POST',
             data: { ids },
             dataType: 'json'
-        }).then(response => {
+        })).then(response => {
             if (!response.success) {
                 throw new Error(response.errorMessage || __('Unable to queue item duplication.'));
             }
@@ -100,6 +121,16 @@ define([
                 status: task.status === 'Queued' ? 'created' : task.status,
                 taskLabel: task.taskLabel || __('Duplicate %d items', ids.length)
             });
+            const tree = contexts[0] && contexts[0].tree;
+            const refreshTreeOnCompletion = completedTask => {
+                if (completedTask.id === queuedTask.id && (completedTask.status === 'completed' || completedTask.status === 'failed')) {
+                    taskQueue.off('multitaskstatuschange', refreshTreeOnCompletion);
+                    if (tree) {
+                        $(tree).trigger('refresh.taotree');
+                    }
+                }
+            };
+            taskQueue.on('multitaskstatuschange', refreshTreeOnCompletion);
             const infoBox = feedback(null, {
                 encodeHtml: false,
                 timeout: { info: 8000 }

@@ -138,7 +138,7 @@ class taoItems_actions_Items extends tao_actions_SaSModule
     public function bulkDuplicate(): void
     {
         $items = $this->getBulkDuplicateItems();
-        if ($items === []) {
+        if ($items['items'] === [] && $items['classes'] === []) {
             $this->returnJson(['success' => false, 'errorMessage' => __('Select at least one item.')], 400);
             return;
         }
@@ -147,10 +147,14 @@ class taoItems_actions_Items extends tao_actions_SaSModule
             $task = $this->getPsrContainer()->get(QueueDispatcherInterface::SERVICE_ID)->createTask(
                 new BulkDuplicateItemsTask(),
                 [
-                    'itemClasses' => array_map(static fn (array $entry): string => $entry['class']->getUri(), $items),
-                    'itemIds' => array_keys($items),
+                    'itemClasses' => array_map(static fn (array $entry): string => $entry['class']->getUri(), $items['items']),
+                    'itemIds' => array_keys($items['items']),
+                    'selectedClasses' => array_map(static fn (array $entry): array => [
+                        'parent' => $entry['parent']->getUri(),
+                    ], $items['classes']),
+                    'selectedClassIds' => array_keys($items['classes']),
                 ],
-                __('Duplicate %d items', count($items))
+                __('Duplicate %d items', count($items['items']) + count($items['classes']))
             );
             if (!$task->isEnqueued()) {
                 $this->returnJson(['success' => false, 'errorMessage' => __('Unable to queue item duplication.')]);
@@ -184,6 +188,7 @@ class taoItems_actions_Items extends tao_actions_SaSModule
         }
 
         $items = [];
+        $classes = [];
         foreach ($selection as $entry) {
             if (!is_array($entry)) {
                 throw new common_exception_BadRequest(__('Invalid item selection.'));
@@ -206,6 +211,19 @@ class taoItems_actions_Items extends tao_actions_SaSModule
             $this->validateInstanceRoot($id);
             $item = $this->getResource($id);
             if ($item->isClass()) {
+                $class = $this->getClass($id);
+                $parent = current($class->getParentClasses());
+                $parentUri = $parent ? $parent->getUri() : null;
+                if (!is_string($expectedClass) || $expectedClass !== $parentUri) {
+                    throw new common_exception_BadRequest(__('A selected class has changed parent. Select the classes again.'));
+                }
+                if (!$this->getPsrContainer()->get(PermissionChecker::class)->hasWriteAccess(
+                    $parentUri,
+                    $this->getSession()->getUser()
+                )) {
+                    throw new common_exception_Unauthorized();
+                }
+                $classes[$id] = ['class' => $class, 'parent' => $parent];
                 continue;
             }
             $types = $item->getTypes();
@@ -222,7 +240,16 @@ class taoItems_actions_Items extends tao_actions_SaSModule
             $items[$id] = ['class' => $class];
         }
 
-        return $items;
+        foreach ($items as $itemId => $entry) {
+            foreach ($classes as $classId => $classEntry) {
+                if ($entry['class']->equals($classEntry['class']) || $entry['class']->isSubClassOf($classEntry['class'])) {
+                    unset($items[$itemId]);
+                    break;
+                }
+            }
+        }
+
+        return ['items' => $items, 'classes' => $classes];
     }
 
     /**
