@@ -134,6 +134,8 @@ class BulkDuplicateItemsTaskTest extends TestCase
         $report = $task([
             'itemIds' => [self::ITEM_URI, self::NEXT_ITEM_URI],
             'itemClasses' => array_fill_keys([self::ITEM_URI, self::NEXT_ITEM_URI], TaoOntology::CLASS_URI_ITEM),
+            'selectedClassIds' => [],
+            'selectedClasses' => [],
         ]);
         $failed = $failedTransfer !== null || $relinkExceptionClass !== null;
         $data = $report->getData();
@@ -164,6 +166,18 @@ class BulkDuplicateItemsTaskTest extends TestCase
         $this->assertSame($failure, $report->getChildren()[0]->getData());
         $restored = Report::jsonUnserialize(json_decode(json_encode($report), true));
         $this->assertSame($data, $restored->getData());
+    }
+
+    public function testItemOnlyTaskAcceptsLegacyPayloadWithoutClassSelectionFields(): void
+    {
+        $task = new BulkDuplicateItemsTask();
+        $method = new ReflectionMethod($task, 'hasValidSelection');
+        $method->setAccessible(true);
+
+        $this->assertTrue($method->invoke($task, [
+            'itemIds' => [self::ITEM_URI],
+            'itemClasses' => [self::ITEM_URI => TaoOntology::CLASS_URI_ITEM],
+        ]));
     }
 
     public function copyScenarioProvider(): array

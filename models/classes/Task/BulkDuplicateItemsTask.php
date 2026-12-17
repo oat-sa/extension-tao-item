@@ -222,23 +222,31 @@ class BulkDuplicateItemsTask extends AbstractAction
 
     private function hasValidSelection($params): bool
     {
+        if (!is_array($params)) {
+            return false;
+        }
+
+        // Class selection was added after the initial task payload format.
+        // Treat omitted fields as empty to keep item-only queued tasks valid.
+        $selectedClassIds = $params['selectedClassIds'] ?? [];
+        $selectedClasses = $params['selectedClasses'] ?? [];
+
         if (
-            !is_array($params)
-            || !is_array($params['itemIds'] ?? null)
+            !is_array($params['itemIds'] ?? null)
             || !is_array($params['itemClasses'] ?? null)
-            || !is_array($params['selectedClassIds'] ?? null)
-            || !is_array($params['selectedClasses'] ?? null)
-            || ($params['itemIds'] === [] && $params['selectedClassIds'] === [])
+            || !is_array($selectedClassIds)
+            || !is_array($selectedClasses)
+            || ($params['itemIds'] === [] && $selectedClassIds === [])
         ) {
             return false;
         }
 
-        foreach ($params['selectedClassIds'] as $classId) {
+        foreach ($selectedClassIds as $classId) {
             if (
                 !is_string($classId)
                 || !Utils::isUri($classId)
-                || !is_string($params['selectedClasses'][$classId]['parent'] ?? null)
-                || !Utils::isUri($params['selectedClasses'][$classId]['parent'])
+                || !is_string($selectedClasses[$classId]['parent'] ?? null)
+                || !Utils::isUri($selectedClasses[$classId]['parent'])
             ) {
                 return false;
             }
