@@ -71,6 +71,7 @@ define([
     const logger = loggerFactory('taoItems/actions');
 
     binder.register('bulkDuplicate', function (actionContexts) {
+        const tree = actionContexts && actionContexts.tree;
         const contexts = _.castArray(actionContexts || []);
         const ids = contexts.map(context => ({
             id: context.id,
@@ -87,7 +88,6 @@ define([
             confirmDialog(
                 `<h2>${__('Duplicate selected resources?')}</h2><p>${__('Duplicates will appear alongside the originals, including related language versions.')}</p>`,
                 () => {
-                    const tree = contexts[0] && contexts[0].tree;
                     const bulkSelection = tree && $(tree).data('jstreeBulkSelection');
                     if (bulkSelection) {
                         bulkSelection.clearSelection();
@@ -121,13 +121,14 @@ define([
                 status: task.status === 'Queued' ? 'created' : task.status,
                 taskLabel: task.taskLabel || __('Duplicate %d items', ids.length)
             });
-            const tree = contexts[0] && contexts[0].tree;
             const refreshTreeOnCompletion = completedTask => {
-                if (completedTask.id === queuedTask.id && (completedTask.status === 'completed' || completedTask.status === 'failed')) {
+                if (completedTask.id === queuedTask.id && completedTask.status === 'completed') {
                     taskQueue.off('multitaskstatuschange', refreshTreeOnCompletion);
                     if (tree) {
                         $(tree).trigger('refresh.taotree');
                     }
+                } else if (completedTask.id === queuedTask.id && completedTask.status === 'failed') {
+                    taskQueue.off('multitaskstatuschange', refreshTreeOnCompletion);
                 }
             };
             taskQueue.on('multitaskstatuschange', refreshTreeOnCompletion);
