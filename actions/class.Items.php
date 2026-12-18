@@ -30,6 +30,9 @@ use oat\oatbox\event\EventManager;
 use oat\generis\model\OntologyRdfs;
 use oat\tao\model\lock\LockManager;
 use oat\tao\model\TaoOntology;
+use oat\tao\model\accessControl\PermissionChecker;
+use oat\tao\model\taskQueue\QueueDispatcherInterface;
+use oat\taoItems\model\Task\BulkDuplicateItemsTask;
 use oat\taoItems\model\Form\Modifier\FormModifierProxy;
 use oat\taoItems\model\ItemModelStatus;
 use oat\tao\model\accessControl\Context;
@@ -114,6 +117,149 @@ class taoItems_actions_Items extends tao_actions_SaSModule
     public function cloneInstance()
     {
         return parent::cloneInstance();
+    }
+
+    /**
+     * Copy multiple items to a destination.
+     *
+     * @see tao_actions_RdfController::copyAll()
+     * @requiresRight ids WRITE
+     */
+    public function copyAll()
+    {
+        return parent::copyAll();
+    }
+
+    /**
+     * Queue duplication for a multi-selection of items.
+     *
+     * @requiresRight ids WRITE
+     */
+    public function bulkDuplicate(): void
+    {
+        $items = $this->getBulkDuplicateItems();
+        if ($items['items'] === [] && $items['classes'] === []) {
+            $this->returnJson(['success' => false, 'errorMessage' => __('Select at least one item.')], 400);
+            return;
+        }
+
+        try {
+            $task = $this->getPsrContainer()->get(QueueDispatcherInterface::SERVICE_ID)->createTask(
+                new BulkDuplicateItemsTask(),
+                [
+                    'itemClasses' => array_map(
+                        static fn (array $entry): string => $entry['class']->getUri(),
+                        $items['items']
+                    ),
+                    'itemIds' => array_keys($items['items']),
+                    'selectedClasses' => array_map(static fn (array $entry): array => [
+                        'parent' => $entry['parent']->getUri(),
+                    ], $items['classes']),
+                    'selectedClassIds' => array_keys($items['classes']),
+                ],
+                __('Duplicate %d items', count($items['items']) + count($items['classes']))
+            );
+            if (!$task->isEnqueued()) {
+                $this->returnJson(['success' => false, 'errorMessage' => __('Unable to queue item duplication.')]);
+                return;
+            }
+            $this->returnTaskJson($task);
+        } catch (Throwable $exception) {
+            $this->logError('Unable to queue bulk item duplication.', ['exception' => $exception]);
+            $this->returnJson(['success' => false, 'errorMessage' => __('Unable to queue item duplication.')]);
+        }
+    }
+
+    private function getBulkDuplicateItems(): array
+    {
+        if (!$this->isRequestPost()) {
+            throw new common_exception_MethodNotAllowed();
+        }
+        $this->validateCsrf();
+        $context = new Context([
+            Context::PARAM_CONTROLLER => self::class,
+            Context::PARAM_ACTION => 'cloneInstance',
+        ]);
+        if (!$this->hasWriteAccessByContext($context)) {
+            throw new common_exception_Unauthorized();
+        }
+
+        $body = $this->getPsrRequest()->getParsedBody();
+        $selection = is_array($body) ? ($body['ids'] ?? null) : null;
+        if (!is_array($selection) || $selection === []) {
+            throw new common_exception_BadRequest(__('Select at least one item.'));
+        }
+
+        $items = [];
+        $classes = [];
+        foreach ($selection as $entry) {
+            if (!is_array($entry)) {
+                throw new common_exception_BadRequest(__('Invalid item selection.'));
+            }
+            $id = $entry['id'] ?? null;
+            $signature = $entry['signature'] ?? null;
+            $expectedClass = $entry['classUri'] ?? $body['classUri'] ?? null;
+            if (!is_string($id) || !common_Utils::isUri($id) || !is_string($signature)) {
+                throw new common_exception_BadRequest(__('Invalid item selection.'));
+            }
+            $this->signatureValidator->checkSignature($signature, $id);
+            if (
+                !$this->getPsrContainer()->get(PermissionChecker::class)->hasReadAccess(
+                    $id,
+                    $this->getSession()->getUser()
+                )
+            ) {
+                throw new common_exception_Unauthorized();
+            }
+            $this->validateInstanceRoot($id);
+            $item = $this->getResource($id);
+            if ($item->isClass()) {
+                $class = $this->getClass($id);
+                $parent = current($class->getParentClasses());
+                $parentUri = $parent ? $parent->getUri() : null;
+                if (!is_string($expectedClass) || $expectedClass !== $parentUri) {
+                    throw new common_exception_BadRequest(
+                        __('A selected class has changed parent. Select the classes again.')
+                    );
+                }
+                if (
+                    !$this->getPsrContainer()->get(PermissionChecker::class)->hasWriteAccess(
+                        $parentUri,
+                        $this->getSession()->getUser()
+                    )
+                ) {
+                    throw new common_exception_Unauthorized();
+                }
+                $classes[$id] = ['class' => $class, 'parent' => $parent];
+                continue;
+            }
+            $types = $item->getTypes();
+            if (count($types) !== 1) {
+                throw new common_exception_BadRequest(__('The selected item has no unambiguous class.'));
+            }
+            $class = reset($types);
+            if (!$this->hasWriteAccess($class->getUri())) {
+                throw new common_exception_Unauthorized();
+            }
+            if ($expectedClass !== null && $expectedClass !== $class->getUri()) {
+                throw new common_exception_BadRequest(__('A selected item has changed class. Select the items again.'));
+            }
+            $items[$id] = ['class' => $class];
+        }
+
+        foreach ($items as $itemId => $entry) {
+            foreach ($classes as $classId => $classEntry) {
+                if (
+                    $entry['class']->equals($classEntry['class'])
+                    || $entry['class']->isSubClassOf($classEntry['class'])
+                ) {
+                    unset($items[$itemId]);
+                    break;
+                }
+            }
+        }
+
+        return ['items' => $items, 'classes' => $classes];
     }
 
     /**
