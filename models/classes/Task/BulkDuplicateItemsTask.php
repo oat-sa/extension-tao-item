@@ -47,7 +47,10 @@ class BulkDuplicateItemsTask extends AbstractAction
                 $this->duplicateClass($classId, $params['selectedClasses'][$classId]['parent']);
                 ++$succeeded;
             } catch (Throwable $exception) {
-                $this->logError('Bulk item class duplication failed.', ['classId' => $classId, 'exception' => $exception]);
+                $this->logError(
+                    'Bulk item class duplication failed.',
+                    ['classId' => $classId, 'exception' => $exception]
+                );
                 $failures[] = [
                     'id' => $classId,
                     'message' => $exception instanceof DomainException

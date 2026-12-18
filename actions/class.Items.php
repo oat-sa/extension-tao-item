@@ -147,7 +147,10 @@ class taoItems_actions_Items extends tao_actions_SaSModule
             $task = $this->getPsrContainer()->get(QueueDispatcherInterface::SERVICE_ID)->createTask(
                 new BulkDuplicateItemsTask(),
                 [
-                    'itemClasses' => array_map(static fn (array $entry): string => $entry['class']->getUri(), $items['items']),
+                    'itemClasses' => array_map(
+                        static fn (array $entry): string => $entry['class']->getUri(),
+                        $items['items']
+                    ),
                     'itemIds' => array_keys($items['items']),
                     'selectedClasses' => array_map(static fn (array $entry): array => [
                         'parent' => $entry['parent']->getUri(),
@@ -215,12 +218,16 @@ class taoItems_actions_Items extends tao_actions_SaSModule
                 $parent = current($class->getParentClasses());
                 $parentUri = $parent ? $parent->getUri() : null;
                 if (!is_string($expectedClass) || $expectedClass !== $parentUri) {
-                    throw new common_exception_BadRequest(__('A selected class has changed parent. Select the classes again.'));
+                    throw new common_exception_BadRequest(
+                        __('A selected class has changed parent. Select the classes again.')
+                    );
                 }
-                if (!$this->getPsrContainer()->get(PermissionChecker::class)->hasWriteAccess(
-                    $parentUri,
-                    $this->getSession()->getUser()
-                )) {
+                if (
+                    !$this->getPsrContainer()->get(PermissionChecker::class)->hasWriteAccess(
+                        $parentUri,
+                        $this->getSession()->getUser()
+                    )
+                ) {
                     throw new common_exception_Unauthorized();
                 }
                 $classes[$id] = ['class' => $class, 'parent' => $parent];
@@ -242,7 +249,10 @@ class taoItems_actions_Items extends tao_actions_SaSModule
 
         foreach ($items as $itemId => $entry) {
             foreach ($classes as $classId => $classEntry) {
-                if ($entry['class']->equals($classEntry['class']) || $entry['class']->isSubClassOf($classEntry['class'])) {
+                if (
+                    $entry['class']->equals($classEntry['class'])
+                    || $entry['class']->isSubClassOf($classEntry['class'])
+                ) {
                     unset($items[$itemId]);
                     break;
                 }

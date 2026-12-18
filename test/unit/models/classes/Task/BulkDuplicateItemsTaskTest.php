@@ -33,6 +33,7 @@ use oat\tao\model\Translation\Repository\ResourceTranslationRepository;
 use oat\taoItems\model\Task\BulkDuplicateItemsTask;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use ReflectionMethod;
 use RuntimeException;
 
 class BulkDuplicateItemsTaskTest extends TestCase
