@@ -88,10 +88,6 @@ define([
             confirmDialog(
                 `<h2>${__('Duplicate selected resources?')}</h2><p>${__('Duplicates will appear alongside the originals, including related language versions.')}</p>`,
                 () => {
-                    const bulkSelection = tree && $(tree).data('jstreeBulkSelection');
-                    if (bulkSelection) {
-                        bulkSelection.clearSelection();
-                    }
                     resolve();
                 },
                 () => reject(new Error(__('Duplication cancelled.'))),
@@ -116,6 +112,10 @@ define([
             const task = response.data && response.data.task;
             if (!task || !task.id) {
                 throw new Error(__('Unable to queue item duplication.'));
+            }
+            const bulkSelection = tree && $(tree).data('jstreeBulkSelection');
+            if (bulkSelection) {
+                bulkSelection.clearSelection();
             }
             const queuedTask = Object.assign({}, task, {
                 status: task.status === 'Queued' ? 'created' : task.status,
