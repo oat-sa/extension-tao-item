@@ -32,6 +32,8 @@ use oat\tao\model\lock\LockManager;
 use oat\tao\model\TaoOntology;
 use oat\tao\model\accessControl\PermissionChecker;
 use oat\tao\model\taskQueue\QueueDispatcherInterface;
+use oat\tao\model\taskQueue\BatchTaskScheduler;
+use oat\tao\model\taskQueue\Task\TaskInterface;
 use oat\taoItems\model\Task\BulkDuplicateItemsTask;
 use oat\taoItems\model\Form\Modifier\FormModifierProxy;
 use oat\taoItems\model\ItemModelStatus;
@@ -144,6 +146,35 @@ class taoItems_actions_Items extends tao_actions_SaSModule
         }
 
         try {
+            if ($items['classes'] === []) {
+                $scheduler = new BatchTaskScheduler(
+                    $this->getPsrContainer()->get(QueueDispatcherInterface::SERVICE_ID)
+                );
+                $itemClasses = array_map(
+                    static fn (array $entry): string => $entry['class']->getUri(),
+                    $items['items']
+                );
+                $task = $scheduler->schedule(
+                    array_keys($items['items']),
+                    50,
+                    new BulkDuplicateItemsTask(),
+                    static fn (array $ids): array => [
+                        'itemClasses' => array_intersect_key($itemClasses, array_flip($ids)),
+                        'itemIds' => $ids,
+                        'selectedClasses' => [],
+                        'selectedClassIds' => [],
+                    ],
+                    __('Duplicate %d items', count($items['items'])),
+                    static function (TaskInterface $task): void {
+                        if (!$task->isEnqueued()) {
+                            throw new RuntimeException('Unable to queue item duplication.');
+                        }
+                    }
+                );
+                $this->returnTaskJson($task);
+                return;
+            }
+
             $task = $this->getPsrContainer()->get(QueueDispatcherInterface::SERVICE_ID)->createTask(
                 new BulkDuplicateItemsTask(),
                 [
