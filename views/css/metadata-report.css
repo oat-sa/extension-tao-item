@@ -1,0 +1,248 @@
+/**
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; under version 2
+ * of the License (non-upgradable).
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 31 Milk St # 960789 Boston, MA 02196 USA.
+ * Copyright (c) 2026 (original work) Open Assessment Technologies SA.
+ */
+
+.item-metadata-report__form {
+    box-sizing: border-box;
+    width: 375px;
+    max-width: 100%;
+    margin-block-start: 20px;
+}
+
+.item-metadata-report__form label {
+    display: block;
+    margin-block-end: 4px;
+}
+
+.item-metadata-report__form label > span {
+    color: #266d9c;
+}
+
+.item-metadata-report__form select {
+    width: 100%;
+    min-height: 26px;
+    padding-inline-start: 24px;
+}
+
+.item-metadata-report__form select:not(:disabled):has(option[value=""]:checked) {
+    color: #6e6e6e;
+}
+
+.item-metadata-report__form select option:enabled:not([value=""]) {
+    color: #333;
+}
+
+.item-metadata-report__axis {
+    position: relative;
+}
+
+.item-metadata-report__axis > span {
+    position: absolute;
+    inset-inline-start: 5px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.item-metadata-report__targets[hidden],
+.item-metadata-report__targets [hidden] {
+    display: none !important;
+}
+
+.item-metadata-report__targets {
+    margin-block-start: 12px;
+}
+
+.item-metadata-report__targets--card {
+    margin-block-start: 4px;
+    padding: 8px;
+    border: 1px solid var(--section-border-color, #d5d5d5);
+    background: var(--color-gs-light-alternative-bg, #f8f7f6);
+}
+
+.item-metadata-report__target-header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+}
+
+.item-metadata-report__target-tools {
+    display: flex;
+    margin-inline-start: auto;
+}
+
+.item-metadata-report__targets button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    vertical-align: middle;
+}
+
+.item-metadata-report__targets button > [class^="icon-"] {
+    position: static;
+    padding: 0;
+    text-shadow: none;
+}
+
+.item-metadata-report__targets button.btn-secondary:not(:disabled) {
+    color: #333;
+    border-color: #555;
+}
+
+.item-metadata-report__target-tools button.small {
+    width: 24px;
+    height: 24px;
+    min-width: 0;
+    padding: 0;
+}
+
+.item-metadata-report__target-tools button.btn-secondary:not(:disabled) {
+    border-color: #d5d5d5;
+}
+
+.item-metadata-report__target-help summary {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--color-brand, #266d9c);
+    cursor: pointer;
+    list-style: none;
+}
+
+.item-metadata-report__target-help p {
+    position: absolute;
+    z-index: 1;
+    inset-inline: 0;
+    top: 100%;
+    background: #fff;
+    border: 1px solid #d5d5d5;
+    margin: 4px 0 0;
+    padding: 8px;
+}
+
+.item-metadata-report__target-table {
+    width: 100%;
+    margin-block-start: 8px;
+    border-collapse: collapse;
+    border-block-start: 1px solid var(--section-border-color, #d5d5d5);
+}
+
+.item-metadata-report__target-table :is(th, td) {
+    padding: 4px 0;
+    text-align: start;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.item-metadata-report__target-table th {
+    padding-block-start: 8px;
+    font-weight: normal;
+}
+
+.item-metadata-report__target-table :is(th, td):last-child {
+    text-align: end;
+}
+
+.item-metadata-report__target-table td:last-child {
+    font-weight: bold;
+}
+
+.item-metadata-report__target-table input[type="number"] {
+    box-sizing: border-box;
+    width: 54px;
+    min-width: 0;
+    padding-inline: 4px 0;
+    text-align: center;
+}
+
+.item-metadata-report__target-table input::-webkit-inner-spin-button {
+    opacity: 1;
+}
+
+.item-metadata-report__target-footer {
+    margin-block-start: 6px;
+    padding-block-start: 20px;
+    border-block-start: 1px solid var(--section-border-color, #d5d5d5);
+    text-align: end;
+}
+
+.item-metadata-report__target-footer [data-target-error] {
+    text-align: start;
+}
+
+.item-metadata-report__target-footer button[data-save-targets]:disabled {
+    background-color: #d9d9d9 !important;
+    border-color: transparent !important;
+    color: #6e6e6e !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+}
+
+.item-metadata-report__swap {
+    display: flex;
+    align-items: center;
+    margin-block: 12px 14px;
+}
+
+.item-metadata-report__swap::before,
+.item-metadata-report__swap::after {
+    flex: 1;
+    border-block-start: 1px solid #d5d5d5;
+    content: "";
+}
+
+.item-metadata-report__swap button.small {
+    inline-size: 26px;
+    block-size: 26px;
+    padding: 0;
+    border-radius: 0;
+}
+
+.item-metadata-report__swap button:focus-visible {
+    outline: 2px solid #266d9c;
+    outline-offset: 2px;
+}
+
+.item-metadata-report__swap button:disabled {
+    background-color: #fff !important;
+    border: 1px solid #c9c9c9 !important;
+}
+
+.item-metadata-report__actions {
+    margin-block-start: 24px;
+    text-align: end;
+}
+
+.item-metadata-report__actions button:disabled {
+    background-color: #ccc !important;
+}
+
+.item-metadata-report__filters {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-block-start: 24px;
+}
+
+.item-metadata-report__filters[aria-disabled="true"] {
+    color: #6e6e6e;
+    cursor: default;
+    text-decoration: none;
+}

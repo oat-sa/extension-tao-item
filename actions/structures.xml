@@ -24,6 +24,9 @@
                     <action id="item-class-schema" name="Manage Schema" url="/taoItems/Items/editItemClass" group="content" context="class" weight="8">
                         <icon id="icon-property-add"/>
                     </action>
+                    <action id="item-class-metadata-report" name="Metadata Report" url="/taoItems/Items/metadataReport" group="content" context="class" binding="loadClass">
+                        <icon id="icon-folder-open"/>
+                    </action>
                     <action id="item-properties" name="Properties"  url="/taoItems/Items/editItem"      group="content" context="instance"  weight="1">
                         <icon id="icon-edit"/>
                     </action>
