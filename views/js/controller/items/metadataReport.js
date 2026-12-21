@@ -40,6 +40,95 @@ define(['i18n', 'core/request', 'ui/feedback'], function (__, request, feedback)
         }
     }
 
+    function renderReport(snapshot, { rows, columns, cells, total, generatedAt }) {
+        const label = value => value.label ?? __('No value');
+        const missingRows = rows.values.at(-1).actual;
+        const missingColumns = columns?.values.at(-1).actual ?? 0;
+        const missingBoth = columns ? cells.at(-1).at(-1) : 0;
+        const noMatches = missingRows + (missingColumns - missingBoth);
+        const matching = total - noMatches;
+        const rowValues = rows.values.filter(value => value.label !== null || (columns && value.actual > 0));
+        const columnValues = columns?.values.filter(value => value.label !== null || value.actual > 0) ?? [];
+        const hasRowTargets = rows.values.some(value => value.target !== null);
+        const hasColumnTargets = columnValues.some(value => value.target !== null);
+        const table = document.createElement('table');
+
+        function appendGap(cell, { target, actual }) {
+            if (target === null) {
+                cell.textContent = '–';
+                return;
+            }
+            const gap = target - actual;
+            cell.textContent = gap > 0 ? `+${gap}` : gap;
+            cell.classList.toggle('is-surplus', gap < 0);
+            cell.classList.toggle('is-shortfall', gap > 0);
+        }
+
+        const appendRow = (section, heading, numbers) => {
+            const row = section.insertRow();
+            const header = document.createElement('th');
+            header.scope = 'row';
+            header.textContent = heading;
+            row.append(header);
+            numbers.forEach(value => {
+                row.insertCell().textContent = value ?? '–';
+            });
+            return row;
+        };
+
+        const header = table.createTHead().insertRow();
+        const dimensionHeading = columns ? __('%s / %s', rows.label, columns.label) : rows.label;
+        const actualHeading = columns ? __('Total') : __('Existing items');
+        const plannedHeadings = hasRowTargets ? [__('Target set'), __('Gap')] : [];
+        [dimensionHeading, ...columnValues.map(label), actualHeading, ...plannedHeadings].forEach(value => {
+            const cell = document.createElement('th');
+            cell.scope = 'col';
+            cell.textContent = value;
+            header.append(cell);
+        });
+
+        const body = table.createTBody();
+        rowValues.forEach((value, row) => {
+            const result = appendRow(body, label(value), [...cells[row].slice(0, columnValues.length), value.actual]);
+            if (columns) {
+                result.cells[columnValues.length + 1].classList.add('item-metadata-report__total');
+            }
+            if (hasRowTargets) {
+                result.insertCell().textContent = value.target ?? '–';
+                appendGap(result.insertCell(), value);
+            }
+        });
+
+        const footer = table.createTFoot();
+        const trailingColumns = hasRowTargets ? 3 : 1;
+        const totals = appendRow(footer, __('Total'), [...columnValues.map(value => value.actual), total]);
+        totals.classList.add('item-metadata-report__total');
+        if (hasRowTargets) {
+            totals.insertCell().colSpan = 2;
+        }
+        if (hasColumnTargets) {
+            const targets = appendRow(footer, __('Target set'), columnValues.map(value => value.target));
+            const gaps = appendRow(footer, __('Gap'), []);
+            targets.classList.add('item-metadata-report__column-targets');
+            gaps.classList.add('item-metadata-report__column-gaps');
+            columnValues.forEach(value => appendGap(gaps.insertCell(), value));
+            targets.insertCell().colSpan = trailingColumns;
+            gaps.insertCell().colSpan = trailingColumns;
+        }
+        if (noMatches > 0) {
+            const unmatched = appendRow(footer, __('No matches'), [noMatches]);
+            unmatched.cells[1].colSpan = columnValues.length + trailingColumns;
+        }
+
+        const summary = __('%s · %s · Run at %s',
+            columns ? __('%s × %s', rows.label, columns.label) : rows.label,
+            __.p('%s matching item', '%s matching items', matching),
+            new Date(generatedAt).toLocaleString()
+        );
+        snapshot.querySelector('table').replaceChildren(...table.children);
+        snapshot.querySelector('#metadata-report-summary').textContent = summary;
+    }
+
     return {
         start() {
             const form = document.querySelector('.item-metadata-report__form');
@@ -51,11 +140,17 @@ define(['i18n', 'core/request', 'ui/feedback'], function (__, request, feedback)
             const columns = form.querySelector('#metadata-report-columns');
             const swap = form.querySelector('.item-metadata-report__swap button');
             const save = form.querySelector('button[type="submit"]');
+            const generate = form.querySelector('[data-generate-report]');
+            const report = form.closest('.item-metadata-report').querySelector('.item-metadata-report__result');
+            const reportStatus = report.querySelector('[data-report-status]');
+            const snapshot = report.querySelector('[data-report-snapshot]');
+            const stale = snapshot.querySelector('[data-report-stale]');
             const axes = { rows, columns };
             const plans = JSON.parse(form.dataset.targetPlans);
             const panels = [...form.querySelectorAll('[data-target-axis]')];
             let editor = null;
             let saving = false;
+            let generating = false;
 
             function updateAxes() {
                 for (const option of rows.options) {
@@ -64,10 +159,11 @@ define(['i18n', 'core/request', 'ui/feedback'], function (__, request, feedback)
                 for (const option of columns.options) {
                     option.disabled = option.value !== '' && option.value === rows.value;
                 }
-                const locked = saving || editor !== null;
+                const locked = saving || generating || editor !== null;
                 rows.disabled = locked || rows.options.length === 1;
                 columns.disabled = locked || columns.options.length === 1;
                 swap.disabled = locked || !rows.value || !columns.value;
+                generate.disabled = locked || !rows.value;
                 if (save) {
                     save.disabled = locked || !rows.value;
                 }
@@ -151,6 +247,7 @@ define(['i18n', 'core/request', 'ui/feedback'], function (__, request, feedback)
                         const quantity = quantities[value.uri] ?? '';
                         value.target = quantity === '' ? null : Number(quantity);
                     }
+                    markReportStale();
                     feedback().success(clear ? __('Targets deleted.') : __('Targets saved.'));
                 } catch {
                     feedback().error(clear ? __('Unable to delete targets.') : __('Unable to save targets.'));
@@ -186,13 +283,49 @@ define(['i18n', 'core/request', 'ui/feedback'], function (__, request, feedback)
                 panels.forEach(renderTargets);
             }
 
-            rows.onchange = refreshSelection;
-            columns.onchange = refreshSelection;
+            function markReportStale() {
+                stale.hidden = snapshot.hidden;
+            }
+
+            function selectionChanged() {
+                markReportStale();
+                refreshSelection();
+            }
+
+            rows.onchange = selectionChanged;
+            columns.onchange = selectionChanged;
             swap.onclick = () => {
                 const previousRows = rows.value;
                 rows.value = columns.value;
                 columns.value = previousRows;
-                refreshSelection();
+                selectionChanged();
+            };
+            generate.onclick = async () => {
+                generating = true;
+                updateAxes();
+                report.querySelector('h2').hidden = false;
+                reportStatus.textContent = __('Generating report…');
+                try {
+                    const { data } = await request({
+                        url: form.action,
+                        method: 'POST',
+                        data: {
+                            classUri: form.dataset.folderUri,
+                            generateReport: '1',
+                            rows: rows.value,
+                            columns: columns.value
+                        }
+                    });
+                    renderReport(snapshot, data);
+                    snapshot.hidden = false;
+                    stale.hidden = true;
+                    reportStatus.textContent = '';
+                } catch (error) {
+                    reportStatus.textContent = error?.response?.message || __('Unable to generate the report.');
+                } finally {
+                    generating = false;
+                    updateAxes();
+                }
             };
             form.onsubmit = async event => {
                 event.preventDefault();

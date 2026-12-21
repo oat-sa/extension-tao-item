@@ -15,11 +15,45 @@
  * Copyright (c) 2026 (original work) Open Assessment Technologies SA.
  */
 
+.item-metadata-report {
+    --report-surface: #f3f1ef;
+    --report-stripe: #f4f7f8;
+    --report-line: #dedede;
+    --report-blue: #276d9c;
+    --button-primary-info-background: var(--report-blue);
+    --button-primary-info-hover-background: #1a587e;
+    --button-small-height: 26px;
+    --radius-pill: 2px;
+
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px clamp(24px, 3.5vw, 48px);
+    width: 100%;
+    min-width: 0;
+}
+
+.item-metadata-report h2 {
+    font-weight: normal;
+}
+
+.item-metadata-report .item-metadata-report__form button.small {
+    font-weight: normal;
+    text-transform: none;
+}
+
+.item-metadata-report__configuration {
+    flex: 0 1 350px;
+    min-width: 0;
+    max-width: 100%;
+}
+
 .item-metadata-report__form {
     box-sizing: border-box;
-    width: 375px;
-    max-width: 100%;
-    margin-block-start: 20px;
+    margin-block-start: 16px;
+    padding: 30px clamp(12px, 2.5vw, 30px);
+    border: 1px solid var(--report-line);
+    background: var(--report-surface);
 }
 
 .item-metadata-report__form label {
@@ -28,7 +62,7 @@
 }
 
 .item-metadata-report__form label > span {
-    color: #266d9c;
+    color: var(--report-blue);
 }
 
 .item-metadata-report__form select {
@@ -70,7 +104,7 @@
     margin-block-start: 4px;
     padding: 8px;
     border: 1px solid var(--section-border-color, #d5d5d5);
-    background: var(--color-gs-light-alternative-bg, #f8f7f6);
+    background: #f9f8f7;
 }
 
 .item-metadata-report__target-header {
@@ -105,7 +139,7 @@
     border-color: #555;
 }
 
-.item-metadata-report__target-tools button.small {
+.item-metadata-report__target-tools > button.btn-secondary.small {
     width: 24px;
     height: 24px;
     min-width: 0;
@@ -121,7 +155,7 @@
     place-items: center;
     width: 24px;
     height: 24px;
-    color: var(--color-brand, #266d9c);
+    color: var(--report-blue);
     cursor: pointer;
     list-style: none;
 }
@@ -216,7 +250,7 @@
 }
 
 .item-metadata-report__swap button:focus-visible {
-    outline: 2px solid #266d9c;
+    outline: 2px solid var(--report-blue);
     outline-offset: 2px;
 }
 
@@ -226,12 +260,98 @@
 }
 
 .item-metadata-report__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
     margin-block-start: 24px;
-    text-align: end;
+}
+
+.item-metadata-report__actions button[data-generate-report]:not(:disabled) {
+    background-color: var(--report-blue);
+    color: #fff;
+}
+
+.item-metadata-report__actions button[data-generate-report]:not(:disabled):hover {
+    background-color: #1a587e;
 }
 
 .item-metadata-report__actions button:disabled {
     background-color: #ccc !important;
+}
+
+.item-metadata-report__result {
+    flex: 1 1 300px;
+    min-width: 0;
+}
+
+.item-metadata-report__result [data-report-status]:empty {
+    margin: 0;
+}
+
+.item-metadata-report__stale {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-block-end: 14px;
+    padding: 6px 8px;
+    border: 1px solid #e9d1a2;
+    background: #f6edda;
+    color: #333;
+}
+
+.item-metadata-report__stale[hidden] {
+    display: none;
+}
+
+.item-metadata-report__result-scroll {
+    overflow-x: auto;
+}
+
+.item-metadata-report__result-table {
+    border-collapse: collapse;
+    margin-block-end: 20px;
+    background: var(--report-surface);
+}
+
+.item-metadata-report__result-table :is(th, td) {
+    border-block-end: 1px solid var(--report-line);
+    border-inline-end: 1px solid var(--report-line);
+    padding: 6px 12px;
+    text-align: start;
+    white-space: nowrap;
+}
+
+.item-metadata-report__result-table :is(th, td):last-child {
+    border-inline-end: 0;
+}
+
+.item-metadata-report__result-table tbody tr,
+.item-metadata-report__column-targets > :not(:empty) {
+    background: #fff;
+}
+
+.item-metadata-report__result-table tbody tr:nth-child(odd),
+.item-metadata-report__column-gaps > :not(:empty) {
+    background: var(--report-stripe);
+}
+
+.item-metadata-report__result-table th {
+    font-weight: normal;
+}
+
+.item-metadata-report__result-table .item-metadata-report__total,
+.item-metadata-report__result-table .item-metadata-report__total th,
+.item-metadata-report__result-table :is(.is-surplus, .is-shortfall) {
+    font-weight: bold;
+}
+
+.item-metadata-report__result-table .is-surplus {
+    color: #28732d;
+}
+
+.item-metadata-report__result-table .is-shortfall {
+    color: #d00;
 }
 
 .item-metadata-report__filters {
@@ -242,7 +362,7 @@
 }
 
 .item-metadata-report__filters[aria-disabled="true"] {
-    color: #6e6e6e;
+    color: var(--report-blue);
     cursor: default;
     text-decoration: none;
 }

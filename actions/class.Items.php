@@ -26,17 +26,23 @@
 
 declare(strict_types=1);
 
+use Elastic\Elasticsearch\Client;
 use oat\oatbox\event\EventManager;
+use oat\oatbox\user\User;
 use oat\generis\model\OntologyRdfs;
 use oat\generis\model\data\permission\PermissionInterface;
 use oat\tao\model\accessControl\PermissionChecker;
+use oat\tao\model\AdvancedSearch\AdvancedSearchChecker;
 use oat\tao\model\featureFlag\FeatureFlagChecker;
+use oat\tao\model\http\HttpJsonResponseTrait;
 use oat\tao\model\Lists\Business\Service\ValueCollectionService;
 use oat\tao\model\lock\LockManager;
 use oat\tao\model\settings\SettingsStorageInterface;
 use oat\tao\model\TaoOntology;
+use oat\taoAdvancedSearch\model\SearchEngine\Service\IndexPrefixer;
 use oat\taoItems\model\Form\Modifier\FormModifierProxy;
 use oat\taoItems\model\ItemModelStatus;
+use oat\taoItems\model\report\MetadataReportActual;
 use oat\taoItems\model\report\MetadataReportLayout;
 use oat\taoItems\model\report\MetadataReportScope;
 use oat\taoItems\model\report\MetadataReportTargets;
@@ -62,6 +68,8 @@ use oat\tao\model\Lists\Business\Validation\DependsOnPropertyValidator;
 // phpcs:ignore
 class taoItems_actions_Items extends tao_actions_SaSModule
 {
+    use HttpJsonResponseTrait;
+
     use OntologyAwareTrait;
 
     /**
@@ -178,6 +186,12 @@ class taoItems_actions_Items extends tao_actions_SaSModule
         $storage = $this->getServiceLocator()->get(SettingsStorageInterface::SERVICE_ID);
         $layout = new MetadataReportLayout($storage);
         $user = $this->getSession()->getUser();
+        if ($this->isRequestPost() && $this->getPostParameter('generateReport') === '1') {
+            $this->generateMetadataReport($folder, $user, $scope, $layout, $storage);
+
+            return;
+        }
+
         $saveLayout = $this->isRequestPost() && $this->getPostParameter('saveLayout') === '1';
         $saveTargets = $this->isRequestPost() && $this->getPostParameter('saveTargets') === '1';
 
@@ -219,6 +233,62 @@ class taoItems_actions_Items extends tao_actions_SaSModule
         $this->setData('folderUri', tao_helpers_Uri::encode($folderUri));
         $this->setData('canSaveLayout', $axisProperties !== [] && $this->hasWriteAccess($folderUri));
         $this->setView('Items/metadataReport.tpl');
+    }
+
+    private function generateMetadataReport(
+        core_kernel_classes_Class $folder,
+        User $user,
+        MetadataReportScope $scope,
+        MetadataReportLayout $layout,
+        SettingsStorageInterface $storage
+    ): void {
+        if (!$this->getServiceLocator()->get(PermissionChecker::class)->hasReadAccess($folder->getUri(), $user)) {
+            throw new common_exception_Unauthorized();
+        }
+        $this->validateCsrf();
+        $axisProperties = $scope->getAxisProperties($folder);
+        $rows = $this->getPostParameter('rows');
+        $columns = $this->getPostParameter('columns', '');
+        $layout->validateSelection($axisProperties, $rows, $columns);
+        $axes = [$rows => $axisProperties[$rows]];
+        if ($columns !== '') {
+            $axes[$columns] = $axisProperties[$columns];
+        }
+
+        try {
+            $container = $this->getPsrContainer();
+            if (!$container->has(Client::class) || !$container->get(AdvancedSearchChecker::class)->isEnabled()) {
+                $this->setErrorJsonResponse(__('Advanced Search must be enabled to generate this report.'), 0, [], 503);
+
+                return;
+            }
+
+            $client = $container->get(Client::class);
+            $index = $container->get(IndexPrefixer::class)->prefix('items');
+            $report = new MetadataReportActual(static fn (array $body): array => $client->search([
+                'index' => $index,
+                'request_cache' => false,
+                'allow_partial_search_results' => false,
+                'body' => $body,
+            ])->asArray());
+            $items = $scope->getItemUriSet($folder, $user);
+            $plans = $this->metadataReportTargets($storage)->load($folder->getUri(), $axes);
+            $result = $report->count($folder, $items, $axes, $plans);
+        } catch (common_exception_Unauthorized $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            $this->logError('Metadata report could not be generated: ' . $exception->getMessage());
+            $this->setErrorJsonResponse(
+                __('The Items index is unavailable or not up to date. Try again shortly.'),
+                0,
+                [],
+                503
+            );
+
+            return;
+        }
+
+        $this->setSuccessJsonResponse($result);
     }
 
     private function metadataReportTargets(SettingsStorageInterface $storage): MetadataReportTargets

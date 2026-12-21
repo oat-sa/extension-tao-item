@@ -46,6 +46,17 @@ final class MetadataReportLayout
 
     public function save(string $folderUri, array $axisProperties, mixed $rows, mixed $columns): void
     {
+        $this->validateSelection($axisProperties, $rows, $columns);
+
+        $key = $this->key($folderUri);
+        $layout = json_encode(['rows' => $rows, 'columns' => $columns], JSON_THROW_ON_ERROR);
+        if (!$this->storage->set($key, $layout) && $this->storage->get($key) !== $layout) {
+            throw new common_exception_Error('Unable to save the metadata report layout.');
+        }
+    }
+
+    public function validateSelection(array $axisProperties, mixed $rows, mixed $columns): void
+    {
         if (
             !$this->isEligible($rows, $axisProperties)
             || ($columns !== '' && !$this->isEligible($columns, $axisProperties))
@@ -54,12 +65,6 @@ final class MetadataReportLayout
             throw new common_exception_BadRequest(
                 'Select an eligible Rows property and a distinct optional Columns property.'
             );
-        }
-
-        $key = $this->key($folderUri);
-        $layout = json_encode(['rows' => $rows, 'columns' => $columns], JSON_THROW_ON_ERROR);
-        if (!$this->storage->set($key, $layout) && $this->storage->get($key) !== $layout) {
-            throw new common_exception_Error('Unable to save the metadata report layout.');
         }
     }
 

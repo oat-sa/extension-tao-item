@@ -40,6 +40,12 @@ final class MetadataReportScope
 
     public function countItems(core_kernel_classes_Class $folder, User $user): int
     {
+        return count($this->getItemUriSet($folder, $user));
+    }
+
+    /** @return array<string, true> */
+    public function getItemUriSet(core_kernel_classes_Class $folder, User $user): array
+    {
         $folders = $this->getReadableResources([$folder], $user);
         if ($folders === []) {
             throw new common_exception_Unauthorized();
@@ -74,7 +80,7 @@ final class MetadataReportScope
             }
         }
 
-        return count($itemUris);
+        return $itemUris;
     }
 
     /** @return array<string, array{label: string, listUri: string}> Eligible properties keyed by URI. */

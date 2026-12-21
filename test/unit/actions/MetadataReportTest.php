@@ -25,19 +25,29 @@ use common_exception_Unauthorized;
 use common_session_Session;
 use core_kernel_classes_Class;
 use core_kernel_classes_Property;
+use core_kernel_classes_Resource;
+use Elastic\Elasticsearch\Client;
+use Elastic\Elasticsearch\ClientBuilder;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use oat\generis\model\data\permission\PermissionInterface;
 use oat\generis\test\ServiceManagerMockTrait;
 use oat\oatbox\user\User;
 use oat\tao\model\accessControl\PermissionChecker;
+use oat\tao\model\AdvancedSearch\AdvancedSearchChecker;
 use oat\tao\model\featureFlag\FeatureFlagChecker;
+use oat\tao\model\http\formatter\ResponseFormatter;
 use oat\tao\model\Lists\Business\Domain\Value;
 use oat\tao\model\Lists\Business\Domain\ValueCollection;
 use oat\tao\model\Lists\Business\Service\ValueCollectionService;
 use oat\tao\model\settings\SettingsStorageInterface;
 use oat\tao\model\TaoOntology;
+use oat\taoAdvancedSearch\model\SearchEngine\Service\IndexPrefixer;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use tao_helpers_form_elements_Combobox;
 use tao_helpers_Uri;
 use tao_models_classes_MissingRequestParameterException;
 use taoItems_actions_Items;
@@ -73,6 +83,85 @@ final class MetadataReportTest extends TestCase
         self::assertSame([], $data['targetPlans']);
         self::assertSame(['rows' => '', 'columns' => ''], $data['layout']);
         self::assertFalse($data['canSaveLayout']);
+    }
+
+    public function testEveryReaderRunQueriesTheIndexWithoutWritingSettings(): void
+    {
+        if (!class_exists(ClientBuilder::class) || !class_exists(IndexPrefixer::class)) {
+            self::markTestSkipped('This transport test requires the optional Advanced Search extension.');
+        }
+        $folder = $this->folder();
+        $property = $this->listProperty(self::ROWS);
+        $property->method('getProperty')->willReturn($property);
+        $property->method('getOnePropertyValue')->willReturn(
+            new core_kernel_classes_Resource(tao_helpers_form_elements_Combobox::WIDGET_ID)
+        );
+        $folder->method('getProperties')->with(true)->willReturn([$property]);
+        $folder->method('getProperty')->with(self::ROWS)->willReturn($property);
+        $storage = $this->createMock(SettingsStorageInterface::class);
+        $storage->expects(self::never())->method('set');
+        $checker = $this->createMock(AdvancedSearchChecker::class);
+        $checker->method('isEnabled')->willReturn(true);
+        $prefixer = $this->createMock(IndexPrefixer::class);
+        $prefixer->method('prefix')->with('items')->willReturn('test-items');
+        $transport = $this->createMock(ClientInterface::class);
+        $transport->expects(self::exactly(2))->method('sendRequest')->willReturnCallback(
+            static function (RequestInterface $request): Response {
+                self::assertSame('/test-items/_search', $request->getUri()->getPath());
+                parse_str($request->getUri()->getQuery(), $params);
+                self::assertSame('false', $params['request_cache']);
+                self::assertSame('false', $params['allow_partial_search_results']);
+                $body = json_decode((string) $request->getBody(), true, 512, JSON_THROW_ON_ERROR);
+                self::assertArrayHasKey('match_none', $body['query']);
+
+                return new Response(200, [
+                    'Content-Type' => 'application/json',
+                    'X-Elastic-Product' => 'Elasticsearch',
+                ], json_encode([
+                    'timed_out' => false,
+                    '_shards' => ['failed' => 0],
+                    'hits' => ['total' => ['value' => 0, 'relation' => 'eq']],
+                    'aggregations' => ['rows' => ['buckets' => [['doc_count' => 0], ['doc_count' => 0]]]],
+                ], JSON_THROW_ON_ERROR));
+            }
+        );
+        $data = [];
+        $reader = $this->reportAction($folder, $storage, false, $data, [
+            Client::class => ClientBuilder::create()
+                ->setHosts(['http://es.test:9200'])
+                ->setHttpClient($transport)
+                ->build(),
+            IndexPrefixer::class => $prefixer,
+            AdvancedSearchChecker::class => $checker,
+        ]);
+        $reader->expects(self::exactly(2))->method('validateCsrf');
+        $reader->expects(self::never())->method('hasWriteAccess');
+        $reader->setRequest($this->generateRequest());
+
+        for ($run = 0; $run < 2; $run++) {
+            $reader->setResponse(new Response());
+            $reader->metadataReport();
+
+            $response = json_decode((string) $reader->getPsrResponse()->getBody(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertTrue($response['success']);
+            self::assertSame(0, $response['data']['total']);
+            self::assertSame(200, $reader->getPsrResponse()->getStatusCode());
+        }
+    }
+
+    public function testGenerationWithoutAdvancedSearchReturnsAnErrorWithoutFetchingItems(): void
+    {
+        $folder = $this->folder();
+        $folder->method('getProperties')->with(true)->willReturn([$this->listProperty(self::ROWS)]);
+        $folder->expects(self::never())->method('getInstances');
+        $data = [];
+        $action = $this->reportAction($folder, $this->createMock(SettingsStorageInterface::class), false, $data);
+        $action->expects(self::once())->method('validateCsrf');
+        $action->setRequest($this->generateRequest());
+        $action->setResponse(new Response());
+        $action->metadataReport();
+
+        self::assertSame(503, $action->getPsrResponse()->getStatusCode());
     }
 
     public function testWriterSavesLayoutAndAnotherUserRestoresIt(): void
@@ -204,7 +293,7 @@ final class MetadataReportTest extends TestCase
         $action->metadataReport();
     }
 
-    private function folder(): core_kernel_classes_Class
+    private function folder(): core_kernel_classes_Class&MockObject
     {
         $folder = $this->createMock(core_kernel_classes_Class::class);
         $folder->method('getUri')->willReturn(self::FOLDER);
@@ -215,7 +304,7 @@ final class MetadataReportTest extends TestCase
         return $folder;
     }
 
-    private function listProperty(string $uri): core_kernel_classes_Property
+    private function listProperty(string $uri): core_kernel_classes_Property&MockObject
     {
         $root = new core_kernel_classes_Class(TaoOntology::CLASS_URI_LIST);
         $list = $this->createMock(core_kernel_classes_Class::class);
@@ -233,8 +322,9 @@ final class MetadataReportTest extends TestCase
         core_kernel_classes_Class $folder,
         SettingsStorageInterface $storage,
         bool $canWrite,
-        array &$data
-    ): taoItems_actions_Items {
+        array &$data,
+        array $services = []
+    ): taoItems_actions_Items&MockObject {
         $items = $this->createMock(taoItems_models_classes_ItemsService::class);
         $items->method('isItemClass')->with($folder)->willReturn(true);
         $user = $this->createMock(User::class);
@@ -267,18 +357,28 @@ final class MetadataReportTest extends TestCase
         $action->method('getClassService')->willReturn($items);
         $action->method('getSession')->willReturn($session);
         $action->method('hasWriteAccess')->with(self::FOLDER)->willReturn($canWrite);
-        $action->method('getServiceLocator')->willReturn($this->getServiceManagerMock([
+        $action->method('getServiceLocator')->willReturn($this->getServiceManagerMock($services + [
             PermissionInterface::SERVICE_ID => $permissions,
             PermissionChecker::class => $checker,
             SettingsStorageInterface::SERVICE_ID => $storage,
             FeatureFlagChecker::class => $this->createMock(FeatureFlagChecker::class),
             ValueCollectionService::SERVICE_ID => $lists,
+            ResponseFormatter::class => new ResponseFormatter(),
         ]));
         $action->method('setData')->willReturnCallback(static function (string $key, mixed $value) use (&$data): void {
             $data[$key] = $value;
         });
 
         return $action;
+    }
+
+    private function generateRequest(): ServerRequest
+    {
+        return (new ServerRequest('POST', self::REPORT_URL))->withParsedBody([
+            'classUri' => tao_helpers_Uri::encode(self::FOLDER),
+            'generateReport' => '1',
+            'rows' => self::ROWS,
+        ]);
     }
 
     private function saveRequest(): ServerRequest
