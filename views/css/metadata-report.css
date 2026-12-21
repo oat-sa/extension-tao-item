@@ -249,6 +249,10 @@
     border-radius: 0;
 }
 
+.item-metadata-report__swap button.btn-secondary.small:enabled {
+    color: #333;
+}
+
 .item-metadata-report__swap button:focus-visible {
     outline: 2px solid var(--report-blue);
     outline-offset: 2px;
