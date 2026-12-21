@@ -26,15 +26,12 @@ use common_session_Session;
 use core_kernel_classes_Class;
 use core_kernel_classes_Property;
 use core_kernel_classes_Resource;
-use Elastic\Elasticsearch\Client;
-use Elastic\Elasticsearch\ClientBuilder;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use oat\generis\model\data\permission\PermissionInterface;
 use oat\generis\test\ServiceManagerMockTrait;
 use oat\oatbox\user\User;
 use oat\tao\model\accessControl\PermissionChecker;
-use oat\tao\model\AdvancedSearch\AdvancedSearchChecker;
 use oat\tao\model\featureFlag\FeatureFlagChecker;
 use oat\tao\model\http\formatter\ResponseFormatter;
 use oat\tao\model\Lists\Business\Domain\Value;
@@ -42,12 +39,15 @@ use oat\tao\model\Lists\Business\Domain\ValueCollection;
 use oat\tao\model\Lists\Business\Service\ValueCollectionService;
 use oat\tao\model\settings\SettingsStorageInterface;
 use oat\tao\model\TaoOntology;
-use oat\taoAdvancedSearch\model\SearchEngine\Service\IndexPrefixer;
+use oat\taoItems\model\report\MetadataReportActual;
+use oat\taoItems\model\report\MetadataReportCountProvider;
+use oat\taoItems\model\report\MetadataReportServiceProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
-use tao_helpers_form_elements_Combobox;
+use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use tao_helpers_Uri;
 use tao_models_classes_MissingRequestParameterException;
 use taoItems_actions_Items;
@@ -85,54 +85,20 @@ final class MetadataReportTest extends TestCase
         self::assertFalse($data['canSaveLayout']);
     }
 
-    public function testEveryReaderRunQueriesTheIndexWithoutWritingSettings(): void
+    public function testEveryReaderRunUsesTheCountProviderWithoutWritingSettings(): void
     {
-        if (!class_exists(ClientBuilder::class) || !class_exists(IndexPrefixer::class)) {
-            self::markTestSkipped('This transport test requires the optional Advanced Search extension.');
-        }
         $folder = $this->folder();
-        $property = $this->listProperty(self::ROWS);
-        $property->method('getProperty')->willReturn($property);
-        $property->method('getOnePropertyValue')->willReturn(
-            new core_kernel_classes_Resource(tao_helpers_form_elements_Combobox::WIDGET_ID)
-        );
-        $folder->method('getProperties')->with(true)->willReturn([$property]);
-        $folder->method('getProperty')->with(self::ROWS)->willReturn($property);
+        $folder->method('getProperties')->with(true)->willReturn([$this->listProperty(self::ROWS)]);
         $storage = $this->createMock(SettingsStorageInterface::class);
         $storage->expects(self::never())->method('set');
-        $checker = $this->createMock(AdvancedSearchChecker::class);
-        $checker->method('isEnabled')->willReturn(true);
-        $prefixer = $this->createMock(IndexPrefixer::class);
-        $prefixer->method('prefix')->with('items')->willReturn('test-items');
-        $transport = $this->createMock(ClientInterface::class);
-        $transport->expects(self::exactly(2))->method('sendRequest')->willReturnCallback(
-            static function (RequestInterface $request): Response {
-                self::assertSame('/test-items/_search', $request->getUri()->getPath());
-                parse_str($request->getUri()->getQuery(), $params);
-                self::assertSame('false', $params['request_cache']);
-                self::assertSame('false', $params['allow_partial_search_results']);
-                $body = json_decode((string) $request->getBody(), true, 512, JSON_THROW_ON_ERROR);
-                self::assertArrayHasKey('match_none', $body['query']);
-
-                return new Response(200, [
-                    'Content-Type' => 'application/json',
-                    'X-Elastic-Product' => 'Elasticsearch',
-                ], json_encode([
-                    'timed_out' => false,
-                    '_shards' => ['failed' => 0],
-                    'hits' => ['total' => ['value' => 0, 'relation' => 'eq']],
-                    'aggregations' => ['rows' => ['buckets' => [['doc_count' => 0], ['doc_count' => 0]]]],
-                ], JSON_THROW_ON_ERROR));
-            }
-        );
+        $storage->method('get')->willReturn(json_encode([self::VALUE => 0], JSON_THROW_ON_ERROR));
+        $provider = $this->createMock(MetadataReportCountProvider::class);
+        $provider->method('isAvailable')->willReturn(true);
+        $provider->expects(self::exactly(2))->method('count')->with($folder, [], [self::ROWS => [self::VALUE]])
+            ->willReturn(['total' => 0, 'rows' => [0, 0], 'columns' => [], 'cells' => [[], []]]);
         $data = [];
         $reader = $this->reportAction($folder, $storage, false, $data, [
-            Client::class => ClientBuilder::create()
-                ->setHosts(['http://es.test:9200'])
-                ->setHttpClient($transport)
-                ->build(),
-            IndexPrefixer::class => $prefixer,
-            AdvancedSearchChecker::class => $checker,
+            MetadataReportActual::class => $this->reportService($provider),
         ]);
         $reader->expects(self::exactly(2))->method('validateCsrf');
         $reader->expects(self::never())->method('hasWriteAccess');
@@ -145,23 +111,44 @@ final class MetadataReportTest extends TestCase
             $response = json_decode((string) $reader->getPsrResponse()->getBody(), true, 512, JSON_THROW_ON_ERROR);
             self::assertTrue($response['success']);
             self::assertSame(0, $response['data']['total']);
+            self::assertSame([
+                ['label' => 'Mathematics', 'actual' => 0, 'target' => 0],
+                ['label' => null, 'actual' => 0, 'target' => null],
+            ], $response['data']['rows']['values']);
+            self::assertNull($response['data']['columns']);
             self::assertSame(200, $reader->getPsrResponse()->getStatusCode());
         }
     }
 
-    public function testGenerationWithoutAdvancedSearchReturnsAnErrorWithoutFetchingItems(): void
+    /** @dataProvider unavailableProviders */
+    public function testGenerationWithoutAnAvailableProviderDoesNotFetchItems(bool $registered): void
     {
         $folder = $this->folder();
         $folder->method('getProperties')->with(true)->willReturn([$this->listProperty(self::ROWS)]);
         $folder->expects(self::never())->method('getInstances');
+        $provider = null;
+        if ($registered) {
+            $provider = $this->createMock(MetadataReportCountProvider::class);
+            $provider->method('isAvailable')->willReturn(false);
+            $provider->expects(self::never())->method('count');
+        }
         $data = [];
-        $action = $this->reportAction($folder, $this->createMock(SettingsStorageInterface::class), false, $data);
+        $action = $this->reportAction($folder, $this->createMock(SettingsStorageInterface::class), false, $data, [
+            MetadataReportActual::class => $this->reportService($provider),
+        ]);
         $action->expects(self::once())->method('validateCsrf');
         $action->setRequest($this->generateRequest());
         $action->setResponse(new Response());
         $action->metadataReport();
 
         self::assertSame(503, $action->getPsrResponse()->getStatusCode());
+        $response = json_decode((string) $action->getPsrResponse()->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('Advanced Search must be enabled to generate this report.', $response['message']);
+    }
+
+    public static function unavailableProviders(): array
+    {
+        return ['not installed' => [false], 'disabled' => [true]];
     }
 
     public function testWriterSavesLayoutAndAnotherUserRestoresIt(): void
@@ -379,6 +366,29 @@ final class MetadataReportTest extends TestCase
             'generateReport' => '1',
             'rows' => self::ROWS,
         ]);
+    }
+
+    private function reportService(?MetadataReportCountProvider $provider): MetadataReportActual
+    {
+        $container = new ContainerBuilder();
+        $instanceof = [];
+        (new MetadataReportServiceProvider())(new ContainerConfigurator(
+            $container,
+            new PhpFileLoader($container, new FileLocator()),
+            $instanceof,
+            __FILE__,
+            __FILE__
+        ));
+
+        if ($provider !== null) {
+            $container->register(MetadataReportCountProvider::class)->setSynthetic(true)->setPublic(true);
+        }
+        $container->compile();
+        if ($provider !== null) {
+            $container->set(MetadataReportCountProvider::class, $provider);
+        }
+
+        return $container->get(MetadataReportActual::class);
     }
 
     private function saveRequest(): ServerRequest

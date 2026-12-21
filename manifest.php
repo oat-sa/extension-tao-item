@@ -27,6 +27,7 @@
 use oat\tao\model\user\TaoRoles;
 use oat\taoBackOffice\controller\Lists;
 use oat\taoItems\model\Form\ServiceProvider\FormServiceProvider;
+use oat\taoItems\model\report\MetadataReportServiceProvider;
 use oat\taoItems\model\search\ItemClassListServiceProvider;
 use oat\taoItems\model\Translation\ServiceProvider\TranslationServiceProvider;
 use oat\taoItems\model\user\TaoItemsRoles;
@@ -305,5 +306,6 @@ return [
         FormServiceProvider::class,
         FrontendActionServiceProvider::class,
         MediaAssetServiceProvider::class,
+        MetadataReportServiceProvider::class,
     ],
 ];
