@@ -34,7 +34,8 @@ use PHPUnit\Framework\TestCase;
 
 final class MetadataReportScopeTest extends TestCase
 {
-    public function testCountsDistinctReadableItemsAcrossAllReadableLevels(): void
+    /** @dataProvider readRules */
+    public function testCountsDistinctReadableItemsAcrossAllReadableLevels(array $supportedRights, string $right): void
     {
         $duplicate = new core_kernel_classes_Resource('shared-item');
         $grandchild = $this->folder('grandchild', [$duplicate, new core_kernel_classes_Resource('deep-item')]);
@@ -54,31 +55,51 @@ final class MetadataReportScopeTest extends TestCase
             [$child, $deniedChild]
         );
         $permissions = $this->createMock(PermissionInterface::class);
-        $permissions->method('getSupportedRights')->willReturn([PermissionInterface::RIGHT_READ]);
-        $permissions->method('getPermissions')->willReturnCallback(static function (User $user, array $uris): array {
-            $readable = array_diff($uris, ['denied-child', 'denied-item']);
+        $permissions->method('getSupportedRights')->willReturn($supportedRights);
+        $permissions->method('getPermissions')->willReturnCallback(
+            static function (User $user, array $uris) use ($right): array {
+                $readable = array_diff($uris, ['denied-child', 'denied-item']);
 
-            return array_fill_keys($readable, [PermissionInterface::RIGHT_READ]);
-        });
+                return array_fill_keys($readable, [$right]);
+            }
+        );
 
         $scope = new MetadataReportScope($permissions, $this->createMock(FeatureFlagCheckerInterface::class));
 
         self::assertSame(3, $scope->countItems($folder, $this->createMock(User::class)));
     }
 
-    public function testDeniesWriteOnlyAccessBeforeReadingInventory(): void
+    public static function readRules(): array
+    {
+        return [
+            'READ supported' => [[PermissionInterface::RIGHT_READ], PermissionInterface::RIGHT_READ],
+            'no rights supported' => [[], PermissionInterface::RIGHT_UNSUPPORTED],
+            'only WRITE supported' => [[PermissionInterface::RIGHT_WRITE], PermissionInterface::RIGHT_UNSUPPORTED],
+        ];
+    }
+
+    /** @dataProvider deniedFolderPermissions */
+    public function testDeniesUnreadableFolderBeforeReadingInventory(array $supportedRights, array $rights): void
     {
         $folder = $this->createMock(core_kernel_classes_Class::class);
         $folder->method('getUri')->willReturn('folder');
         $folder->expects(self::never())->method('getSubClasses');
         $folder->expects(self::never())->method('getInstances');
         $permissions = $this->createMock(PermissionInterface::class);
-        $permissions->method('getSupportedRights')->willReturn([PermissionInterface::RIGHT_READ]);
-        $permissions->method('getPermissions')->willReturn(['folder' => [PermissionInterface::RIGHT_WRITE]]);
+        $permissions->method('getSupportedRights')->willReturn($supportedRights);
+        $permissions->method('getPermissions')->willReturn(['folder' => $rights]);
         $scope = new MetadataReportScope($permissions, $this->createMock(FeatureFlagCheckerInterface::class));
 
         $this->expectException(common_exception_Unauthorized::class);
         $scope->countItems($folder, $this->createMock(User::class));
+    }
+
+    public static function deniedFolderPermissions(): array
+    {
+        return [
+            'write-only access' => [[PermissionInterface::RIGHT_READ], [PermissionInterface::RIGHT_WRITE]],
+            'no rights and no unsupported marker' => [[], []],
+        ];
     }
 
     public function testReturnsZeroWithoutRequiringAnyMetadataProperties(): void
@@ -86,7 +107,8 @@ final class MetadataReportScopeTest extends TestCase
         $folder = $this->folder('empty');
         $permissions = $this->createMock(PermissionInterface::class);
         $permissions->method('getSupportedRights')->willReturn([]);
-        $permissions->expects(self::never())->method('getPermissions');
+        $permissions->expects(self::once())->method('getPermissions')->with(self::anything(), ['empty'])
+            ->willReturn(['empty' => [PermissionInterface::RIGHT_UNSUPPORTED]]);
         $scope = new MetadataReportScope($permissions, $this->createMock(FeatureFlagCheckerInterface::class));
 
         self::assertSame(0, $scope->countItems($folder, $this->createMock(User::class)));
@@ -105,6 +127,12 @@ final class MetadataReportScopeTest extends TestCase
 
         $permissions = $this->createMock(PermissionInterface::class);
         $permissions->method('getSupportedRights')->willReturn([]);
+        $permissions->method('getPermissions')->willReturnCallback(
+            static fn (User $user, array $uris): array => array_fill_keys(
+                $uris,
+                [PermissionInterface::RIGHT_UNSUPPORTED]
+            )
+        );
         $flags = $this->createMock(FeatureFlagCheckerInterface::class);
         $flags->method('isEnabled')->willReturnMap([
             ['FEATURE_FLAG_TRANSLATION_ENABLED', true],

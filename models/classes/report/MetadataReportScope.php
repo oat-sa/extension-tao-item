@@ -109,16 +109,20 @@ final class MetadataReportScope
      */
     private function getReadableResources(array $resources, User $user): array
     {
-        if ($resources === [] || $this->permissions->getSupportedRights() === []) {
-            return $resources;
+        if ($resources === []) {
+            return [];
         }
 
+        // Match DataAccessControl: unsupported READ still requires a per-resource grant.
+        $requiredRight = in_array(PermissionInterface::RIGHT_READ, $this->permissions->getSupportedRights(), true)
+            ? PermissionInterface::RIGHT_READ
+            : PermissionInterface::RIGHT_UNSUPPORTED;
         $readable = [];
         foreach (array_chunk($resources, 500) as $chunk) {
             $uris = array_map(static fn (core_kernel_classes_Resource $resource) => $resource->getUri(), $chunk);
             $rights = $this->permissions->getPermissions($user, $uris);
             foreach ($chunk as $resource) {
-                if (in_array(PermissionInterface::RIGHT_READ, $rights[$resource->getUri()] ?? [], true)) {
+                if (in_array($requiredRight, $rights[$resource->getUri()] ?? [], true)) {
                     $readable[] = $resource;
                 }
             }
