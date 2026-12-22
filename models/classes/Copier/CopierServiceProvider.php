@@ -41,6 +41,7 @@ use oat\tao\model\TaskOrchestrator\TaskOrchestratorEmailService;
 use oat\taoItems\model\TaoItemOntology;
 use taoItems_models_classes_ItemsService;
 use oat\tao\model\resources\Service\ClassCopier;
+use oat\tao\model\resources\Service\TranslationCopyService;
 use oat\tao\model\resources\Service\InstanceCopier;
 use oat\tao\model\resources\Service\ClassCopierProxy;
 use oat\tao\model\resources\Service\ClassMetadataCopier;
@@ -91,7 +92,8 @@ class CopierServiceProvider implements ContainerServiceProviderInterface
             ->args(
                 [
                     service(InstanceMetadataCopier::class),
-                    service(Ontology::SERVICE_ID)
+                    service(Ontology::SERVICE_ID),
+                    service(TranslationCopyService::class)
                 ]
             )
             ->call(

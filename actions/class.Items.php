@@ -135,7 +135,7 @@ class taoItems_actions_Items extends tao_actions_SaSModule
     /**
      * Queue duplication for a multi-selection of items.
      *
-     * @requiresRight ids WRITE
+     * @requiresRight ids READ
      */
     public function bulkDuplicate(): void
     {
