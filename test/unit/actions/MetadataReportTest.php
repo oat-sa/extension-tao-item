@@ -21,7 +21,9 @@ declare(strict_types=1);
 
 namespace oat\taoItems\test\unit\actions;
 
+use common_exception_ResourceNotFound;
 use common_exception_Unauthorized;
+use common_ext_Extension;
 use common_session_Session;
 use core_kernel_classes_Class;
 use core_kernel_classes_Property;
@@ -29,7 +31,10 @@ use core_kernel_classes_Resource;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use oat\generis\model\data\permission\PermissionInterface;
+use oat\generis\model\Middleware\MiddlewareExtensionsMapper;
+use oat\generis\model\Middleware\MiddlewareRequestHandler;
 use oat\generis\test\ServiceManagerMockTrait;
+use oat\oatbox\extension\Manifest;
 use oat\oatbox\user\User;
 use oat\tao\model\accessControl\PermissionChecker;
 use oat\tao\model\featureFlag\FeatureFlagChecker;
@@ -37,13 +42,19 @@ use oat\tao\model\http\formatter\ResponseFormatter;
 use oat\tao\model\Lists\Business\Domain\Value;
 use oat\tao\model\Lists\Business\Domain\ValueCollection;
 use oat\tao\model\Lists\Business\Service\ValueCollectionService;
+use oat\tao\model\menu\Action;
+use oat\tao\model\menu\MenuService;
+use oat\tao\model\menu\Perspective;
+use oat\tao\model\menu\Section;
 use oat\tao\model\settings\SettingsStorageInterface;
 use oat\tao\model\TaoOntology;
 use oat\taoItems\model\report\MetadataReportActual;
 use oat\taoItems\model\report\MetadataReportCountProvider;
+use oat\taoItems\model\report\MetadataReportMenuMiddleware;
 use oat\taoItems\model\report\MetadataReportServiceProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Relay\RelayBuilder;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -62,6 +73,85 @@ final class MetadataReportTest extends TestCase
     private const COLUMNS = 'http://example.test/items#subject';
     private const VALUE = 'http://example.test/items#mathematics';
     private const REPORT_URL = '/taoItems/Items/metadataReport';
+
+    /** @dataProvider disabledRequests */
+    public function testDisabledReportRejectsDirectRequests(string $method, ?string $operation): void
+    {
+        $action = $this->getMockBuilder(taoItems_actions_Items::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getClass', 'getServiceLocator', 'setView'])
+            ->getMock();
+        $featureFlags = $this->createMock(FeatureFlagChecker::class);
+        $featureFlags->expects(self::once())->method('isEnabled')
+            ->with('FEATURE_FLAG_METADATA_REPORT_ENABLED')->willReturn(false);
+        $action->method('getServiceLocator')->willReturn($this->getServiceManagerMock([
+            FeatureFlagChecker::class => $featureFlags,
+        ]));
+        $action->expects(self::never())->method('getClass');
+        $action->expects(self::never())->method('setView');
+
+        $folder = ['classUri' => tao_helpers_Uri::encode(self::FOLDER)];
+        $request = new ServerRequest($method, self::REPORT_URL);
+        $action->setRequest($operation === null
+            ? $request->withQueryParams($folder)
+            : $request->withParsedBody($folder + [$operation => '1']));
+
+        $this->expectException(common_exception_ResourceNotFound::class);
+        $action->metadataReport();
+    }
+
+    public static function disabledRequests(): array
+    {
+        return [
+            'open' => ['GET', null],
+            'save layout' => ['POST', 'saveLayout'],
+            'save targets' => ['POST', 'saveTargets'],
+            'generate' => ['POST', 'generateReport'],
+        ];
+    }
+
+    /**
+     * @dataProvider featureFlagStates
+     * @backupGlobals enabled
+     */
+    public function testReportMenuVisibilityFollowsEnvironment(?string $value, bool $enabled): void
+    {
+        $flag = 'FEATURE_FLAG_METADATA_REPORT_ENABLED';
+        if ($value === null) {
+            unset($_ENV[$flag]);
+        } else {
+            $_ENV[$flag] = $value;
+        }
+        $featureFlags = new FeatureFlagChecker();
+        $featureFlags->setServiceManager($this->getServiceManagerMock());
+
+        $reportAction = $this->createStub(Action::class);
+        $reportAction->method('getId')->willReturn('item-class-metadata-report');
+        $otherAction = $this->createStub(Action::class);
+        $otherAction->method('getId')->willReturn('item-class-schema');
+        $section = new Section(['id' => 'manage_items'], [], [$otherAction, $reportAction]);
+        $menu = $this->createStub(MenuService::class);
+        $menu->method('retrieveAllPerspectives')->willReturn([new Perspective(['id' => 'items'], [$section])]);
+
+        $extension = $this->createStub(common_ext_Extension::class);
+        $extension->method('getManifest')->willReturn(new Manifest(dirname(__DIR__, 3) . '/manifest.php'));
+        $container = $this->getServiceManagerMock([
+            MetadataReportMenuMiddleware::class => new MetadataReportMenuMiddleware($featureFlags, $menu),
+        ])->getContainer();
+        $map = (new MiddlewareExtensionsMapper())->map([$extension]);
+        $handler = new MiddlewareRequestHandler($container, new RelayBuilder(), $map);
+
+        $request = (new ServerRequest('GET', '/backoffice/tao/Main/index'))->withQueryParams(['structure' => 'items']);
+        $response = new Response();
+
+        self::assertSame($response, $handler->withOriginalResponse($response)->handle($request));
+        self::assertSame($enabled ? [$otherAction, $reportAction] : [$otherAction], $section->getActions());
+    }
+
+    public static function featureFlagStates(): array
+    {
+        return ['unset' => [null, false], 'off' => ['false', false], 'on' => ['true', true]];
+    }
 
     public function testOpensReportForAnEmptyReadableFolder(): void
     {
@@ -271,6 +361,10 @@ final class MetadataReportTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['getClass'])
             ->getMock();
+        $featureFlags = $this->createMock(FeatureFlagChecker::class);
+        $featureFlags->expects(self::once())->method('isEnabled')
+            ->with('FEATURE_FLAG_METADATA_REPORT_ENABLED')->willReturn(true);
+        $action->setServiceLocator($this->getServiceManagerMock([FeatureFlagChecker::class => $featureFlags]));
         $action->expects(self::never())->method('getClass');
         $action->setRequest(
             (new ServerRequest('GET', self::REPORT_URL))->withQueryParams(['classUri' => ['bad']])
@@ -326,6 +420,10 @@ final class MetadataReportTest extends TestCase
         $checker->method('hasReadAccess')->with(self::FOLDER, $user)->willReturn(true);
         $lists = $this->createMock(ValueCollectionService::class);
         $lists->method('findAll')->willReturn(new ValueCollection(null, new Value(null, self::VALUE, 'Mathematics')));
+        $featureFlags = $this->createStub(FeatureFlagChecker::class);
+        $featureFlags->method('isEnabled')->willReturnCallback(
+            static fn (string $flag): bool => $flag === 'FEATURE_FLAG_METADATA_REPORT_ENABLED'
+        );
 
         $action = $this->getMockBuilder(taoItems_actions_Items::class)
             ->disableOriginalConstructor()
@@ -348,7 +446,7 @@ final class MetadataReportTest extends TestCase
             PermissionInterface::SERVICE_ID => $permissions,
             PermissionChecker::class => $checker,
             SettingsStorageInterface::SERVICE_ID => $storage,
-            FeatureFlagChecker::class => $this->createMock(FeatureFlagChecker::class),
+            FeatureFlagChecker::class => $featureFlags,
             ValueCollectionService::SERVICE_ID => $lists,
             ResponseFormatter::class => new ResponseFormatter(),
         ]));
@@ -371,6 +469,8 @@ final class MetadataReportTest extends TestCase
     private function reportService(?MetadataReportCountProvider $provider): MetadataReportActual
     {
         $container = new ContainerBuilder();
+        $container->register(FeatureFlagChecker::class)->setSynthetic(true);
+        $container->register(MenuService::class)->setSynthetic(true);
         $instanceof = [];
         (new MetadataReportServiceProvider())(new ContainerConfigurator(
             $container,

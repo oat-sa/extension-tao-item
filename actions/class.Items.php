@@ -69,6 +69,8 @@ class taoItems_actions_Items extends tao_actions_SaSModule
 
     use OntologyAwareTrait;
 
+    public const FEATURE_FLAG_METADATA_REPORT_ENABLED = 'FEATURE_FLAG_METADATA_REPORT_ENABLED';
+
     /**
      * @return EventManager
      */
@@ -165,6 +167,11 @@ class taoItems_actions_Items extends tao_actions_SaSModule
      */
     public function metadataReport(): void
     {
+        $featureFlags = $this->getPsrContainer()->get(FeatureFlagChecker::class);
+        if (!$featureFlags->isEnabled(self::FEATURE_FLAG_METADATA_REPORT_ENABLED)) {
+            throw new common_exception_ResourceNotFound();
+        }
+
         $classUri = $this->getPostParameter('classUri', $this->getGetParameter('classUri'));
         $folderUri = is_string($classUri) ? tao_helpers_Uri::decode($classUri) : '';
         if (!common_Utils::isUri($folderUri)) {
@@ -178,7 +185,7 @@ class taoItems_actions_Items extends tao_actions_SaSModule
 
         $scope = new MetadataReportScope(
             $this->getServiceLocator()->get(PermissionInterface::SERVICE_ID),
-            $this->getPsrContainer()->get(FeatureFlagChecker::class)
+            $featureFlags
         );
         $storage = $this->getServiceLocator()->get(SettingsStorageInterface::SERVICE_ID);
         $layout = new MetadataReportLayout($storage);

@@ -27,6 +27,7 @@
 use oat\tao\model\user\TaoRoles;
 use oat\taoBackOffice\controller\Lists;
 use oat\taoItems\model\Form\ServiceProvider\FormServiceProvider;
+use oat\taoItems\model\report\MetadataReportMiddlewareConfig;
 use oat\taoItems\model\report\MetadataReportServiceProvider;
 use oat\taoItems\model\search\ItemClassListServiceProvider;
 use oat\taoItems\model\Translation\ServiceProvider\TranslationServiceProvider;
@@ -307,5 +308,8 @@ return [
         FrontendActionServiceProvider::class,
         MediaAssetServiceProvider::class,
         MetadataReportServiceProvider::class,
+    ],
+    'middlewares' => [
+        MetadataReportMiddlewareConfig::class,
     ],
 ];

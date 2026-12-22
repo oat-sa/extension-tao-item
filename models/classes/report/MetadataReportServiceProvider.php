@@ -22,6 +22,8 @@ declare(strict_types=1);
 namespace oat\taoItems\model\report;
 
 use oat\generis\model\DependencyInjection\ContainerServiceProviderInterface;
+use oat\tao\model\featureFlag\FeatureFlagChecker;
+use oat\tao\model\menu\MenuService;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
@@ -30,9 +32,13 @@ final class MetadataReportServiceProvider implements ContainerServiceProviderInt
 {
     public function __invoke(ContainerConfigurator $configurator): void
     {
-        $configurator->services()
-            ->set(MetadataReportActual::class, MetadataReportActual::class)
+        $services = $configurator->services();
+        $services->set(MetadataReportActual::class, MetadataReportActual::class)
             ->args([service(MetadataReportCountProvider::class)->nullOnInvalid()])
+            ->public();
+
+        $services->set(MetadataReportMenuMiddleware::class)
+            ->args([service(FeatureFlagChecker::class), service(MenuService::class)])
             ->public();
     }
 }
