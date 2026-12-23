@@ -30,6 +30,7 @@ define([
     'core/logger',
     'core/request',
     'ui/feedback',
+    'ui/taskQueue/taskQueue',
     'ui/dialog/confirm',
     'ui/dialog/alert',
     'ui/dialog/confirmDelete',
@@ -54,6 +55,7 @@ define([
     loggerFactory,
     request,
     feedback,
+    taskQueue,
     confirmDialog,
     alertDialog,
     confirmDeleteDialog,
@@ -67,6 +69,80 @@ define([
     'use strict';
 
     const logger = loggerFactory('taoItems/actions');
+
+    binder.register('bulkDuplicate', function (actionContexts) {
+        const tree = actionContexts && actionContexts.tree;
+        const contexts = _.castArray(actionContexts || []);
+        const ids = contexts.map(context => ({
+            id: context.id,
+            signature: context.signature,
+            classUri: context.classUri ? uri.decode(context.classUri) : undefined
+        }));
+
+        if (!ids.length) {
+            feedback().error(__('Select at least one item to duplicate.'));
+            return Promise.reject(new Error(__('No items selected.')));
+        }
+
+        return new Promise((resolve, reject) => {
+            confirmDialog(
+                `<h2>${__('Duplicate selected resources?')}</h2><p>${__('Duplicates will appear alongside the originals, including related language versions.')}</p>`,
+                () => {
+                    resolve();
+                },
+                () => reject(new Error(__('Duplication cancelled.'))),
+                {
+                    buttons: {
+                        labels: {
+                            ok: __('Duplicate'),
+                            cancel: __('Cancel')
+                        }
+                    }
+                }
+            );
+        }).then(() => request({
+            url: this.url,
+            method: 'POST',
+            data: { ids },
+            dataType: 'json'
+        })).then(response => {
+            if (!response.success) {
+                throw new Error(response.errorMessage || __('Unable to queue item duplication.'));
+            }
+            const task = response.data && response.data.task;
+            if (!task || !task.id) {
+                throw new Error(__('Unable to queue item duplication.'));
+            }
+            const bulkSelection = tree && $(tree).data('jstreeBulkSelection');
+            if (bulkSelection) {
+                bulkSelection.clearSelection();
+            }
+            const queuedTask = Object.assign({}, task, {
+                status: task.status === 'Queued' ? 'created' : task.status,
+                taskLabel: task.taskLabel || __('Duplicate %d items', ids.length)
+            });
+            const refreshTreeOnCompletion = completedTask => {
+                if (completedTask.id === queuedTask.id && completedTask.status === 'completed') {
+                    taskQueue.off('multitaskstatuschange', refreshTreeOnCompletion);
+                    if (tree) {
+                        $(tree).trigger('refresh.taotree');
+                    }
+                } else if (completedTask.id === queuedTask.id && completedTask.status === 'failed') {
+                    taskQueue.off('multitaskstatuschange', refreshTreeOnCompletion);
+                }
+            };
+            taskQueue.on('multitaskstatuschange', refreshTreeOnCompletion);
+            const infoBox = feedback(null, {
+                encodeHtml: false,
+                timeout: { info: 8000 }
+            }).info(__('Task %s has been moved to the background.', queuedTask.taskLabel));
+            taskQueue.trigger('taskcreated', { task: queuedTask, sourceDom: infoBox.getElement() });
+            return response;
+        }).catch(error => {
+            feedback().error(error.message || __('Unable to queue item duplication.'));
+            throw error;
+        });
+    });
 
     binder.register('translateItem', function (actionContext) {
         section.current().updateContentBlock('<div class="main-container flex-container-full"></div>');
