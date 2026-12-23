@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: tao-open-source\n"
-"PO-Revision-Date: 2026-11-10 16:44\n"
+"PO-Revision-Date: 2026-12-09 03:00\n"
 "Last-Translator: TAO Translation Team <translation@tao.lu>\n"
 "MIME-Version: 1.0\n"
 "Language: gl\n"
@@ -62,6 +62,9 @@ msgstr "Tes a certeza de que queres eliminar a clase %s e todo o seu contido?"
 
 msgid "Are you sure you want to delete the item %s?"
 msgstr ""
+
+msgid "Asset search is temporarily unavailable. Please try again."
+msgstr "A busca de recursos non está dispoñible temporalmente. Téntao de novo."
 
 #, tao-public
 msgid "Authoring"
@@ -322,6 +325,9 @@ msgstr "Non se gardou o comentario."
 msgid "The comment was not updated."
 msgstr "O comentario non foi actualizado."
 
+msgid "The file usage cannot be verified right now. Nothing was deleted, please try again."
+msgstr "Non se pode verificar o uso do ficheiro neste momento. Non se eliminou nada. Téntao de novo."
+
 msgid "The file you tried to upload is not valid"
 msgstr ""
 
@@ -336,6 +342,9 @@ msgstr ""
 
 msgid "The value \"%s\" cannot be used as an automatic test category."
 msgstr "O valor \"%s\" non se pode usar como unha categoría de proba automática."
+
+msgid "This file is used in %d item(s) and cannot be deleted. Remove it from those items first."
+msgstr "Este ficheiro úsase en %d elemento(s) e non se pode eliminar. Primeiro, elimínao deses elementos."
 
 msgid "This preview may be scaled to fit your screen. The final rendering may differ."
 msgstr ""
