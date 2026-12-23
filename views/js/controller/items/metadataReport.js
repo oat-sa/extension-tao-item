@@ -33,7 +33,33 @@ define(['i18n', 'core/request', 'ui/feedback'], function (__, request, feedback)
                 input.defaultValue = target ?? '';
                 input.dataset.targetValue = uri;
                 input.setAttribute('aria-label', label);
-                quantity.append(input);
+                input.addEventListener('wheel', event => {
+                    if (document.activeElement === input) {
+                        event.preventDefault();
+                    }
+                }, { passive: false });
+                const controls = document.createElement('span');
+                controls.className = 'item-metadata-report__target-stepper';
+                controls.append(input);
+                quantity.append(controls);
+                for (const [direction, buttonLabel, step] of [
+                    ['up', __('Increase target for %s', label), () => input.stepUp()],
+                    ['down', __('Decrease target for %s', label), () => input.stepDown()]
+                ]) {
+                    const button = document.createElement('button');
+                    const icon = document.createElement('span');
+                    button.type = 'button';
+                    button.dataset.targetStep = direction;
+                    button.setAttribute('aria-label', buttonLabel);
+                    icon.className = `icon-${direction}`;
+                    icon.setAttribute('aria-hidden', 'true');
+                    button.append(icon);
+                    button.onclick = () => {
+                        step();
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                    };
+                    controls.append(button);
+                }
             } else {
                 quantity.textContent = target ?? '–';
             }
@@ -206,8 +232,8 @@ define(['i18n', 'core/request', 'ui/feedback'], function (__, request, feedback)
                 editor.querySelector('[data-target-error]').hidden = !invalid;
                 editor.querySelector('[data-save-targets]').disabled = saving || invalid || !changed;
                 editor.querySelector('[data-cancel-targets]').disabled = saving;
-                for (const input of inputs) {
-                    input.disabled = saving;
+                for (const control of editor.querySelectorAll('input, [data-target-step]')) {
+                    control.disabled = saving;
                 }
             }
 
