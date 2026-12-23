@@ -13,7 +13,7 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ * Foundation, Inc., 31 Milk St # 960789 Boston, MA 02196 USA.
  *
  * Copyright (c) 2002-2008 (original work) Public Research Centre Henri Tudor & University of Luxembourg
  *                         (under the project TAO & TAO2);
@@ -27,11 +27,22 @@
 declare(strict_types=1);
 
 use oat\oatbox\event\EventManager;
+use oat\oatbox\user\User;
 use oat\generis\model\OntologyRdfs;
+use oat\generis\model\data\permission\PermissionInterface;
+use oat\tao\model\accessControl\PermissionChecker;
+use oat\tao\model\featureFlag\FeatureFlagChecker;
+use oat\tao\model\http\HttpJsonResponseTrait;
+use oat\tao\model\Lists\Business\Service\ValueCollectionService;
 use oat\tao\model\lock\LockManager;
+use oat\tao\model\settings\SettingsStorageInterface;
 use oat\tao\model\TaoOntology;
 use oat\taoItems\model\Form\Modifier\FormModifierProxy;
 use oat\taoItems\model\ItemModelStatus;
+use oat\taoItems\model\report\MetadataReportActual;
+use oat\taoItems\model\report\MetadataReportLayout;
+use oat\taoItems\model\report\MetadataReportScope;
+use oat\taoItems\model\report\MetadataReportTargets;
 use oat\tao\model\accessControl\Context;
 use oat\generis\model\OntologyAwareTrait;
 use oat\tao\model\resources\ResourceWatcher;
@@ -54,7 +65,11 @@ use oat\tao\model\Lists\Business\Validation\DependsOnPropertyValidator;
 // phpcs:ignore
 class taoItems_actions_Items extends tao_actions_SaSModule
 {
+    use HttpJsonResponseTrait;
+
     use OntologyAwareTrait;
+
+    public const FEATURE_FLAG_METADATA_REPORT_ENABLED = 'FEATURE_FLAG_METADATA_REPORT_ENABLED';
 
     /**
      * @return EventManager
@@ -145,6 +160,136 @@ class taoItems_actions_Items extends tao_actions_SaSModule
     public function getOntologyData()
     {
         return parent::getOntologyData();
+    }
+
+    /**
+     * @requiresRight classUri READ
+     */
+    public function metadataReport(): void
+    {
+        $featureFlags = $this->getPsrContainer()->get(FeatureFlagChecker::class);
+        if (!$featureFlags->isEnabled(self::FEATURE_FLAG_METADATA_REPORT_ENABLED)) {
+            throw new common_exception_ResourceNotFound();
+        }
+
+        $classUri = $this->getPostParameter('classUri', $this->getGetParameter('classUri'));
+        $folderUri = is_string($classUri) ? tao_helpers_Uri::decode($classUri) : '';
+        if (!common_Utils::isUri($folderUri)) {
+            throw new tao_models_classes_MissingRequestParameterException('classUri');
+        }
+
+        $folder = $this->getClass($folderUri);
+        if (!$this->getClassService()->isItemClass($folder)) {
+            throw new common_exception_ResourceNotFound();
+        }
+
+        $scope = new MetadataReportScope(
+            $this->getServiceLocator()->get(PermissionInterface::SERVICE_ID),
+            $featureFlags
+        );
+        $storage = $this->getServiceLocator()->get(SettingsStorageInterface::SERVICE_ID);
+        $layout = new MetadataReportLayout($storage);
+        $user = $this->getSession()->getUser();
+        if ($this->isRequestPost() && $this->getPostParameter('generateReport') === '1') {
+            $this->generateMetadataReport($folder, $user, $scope, $layout, $storage);
+
+            return;
+        }
+
+        $saveLayout = $this->isRequestPost() && $this->getPostParameter('saveLayout') === '1';
+        $saveTargets = $this->isRequestPost() && $this->getPostParameter('saveTargets') === '1';
+
+        if ($saveLayout || $saveTargets) {
+            $permissions = $this->getServiceLocator()->get(PermissionChecker::class);
+            if (!$permissions->hasReadAccess($folderUri, $user) || !$this->hasWriteAccess($folderUri)) {
+                throw new common_exception_Unauthorized();
+            }
+            $this->validateCsrf();
+            $axisProperties = $scope->getAxisProperties($folder);
+            if ($saveTargets) {
+                $this->metadataReportTargets($storage)->save(
+                    $folderUri,
+                    $axisProperties,
+                    $this->getPostParameter('property'),
+                    $this->getPostParameter('targets')
+                );
+            } else {
+                $layout->save(
+                    $folderUri,
+                    $axisProperties,
+                    $this->getPostParameter('rows'),
+                    $this->getPostParameter('columns', '')
+                );
+            }
+            $this->response = $this->getPsrResponse()->withStatus(204);
+
+            return;
+        }
+
+        $itemCount = $scope->countItems($folder, $user);
+        $axisProperties = $scope->getAxisProperties($folder);
+
+        $this->setData('folderLabel', $folder->getLabel() ?: __('no label'));
+        $this->setData('itemCount', $itemCount);
+        $this->setData('axisProperties', $axisProperties);
+        $this->setData('targetPlans', $this->metadataReportTargets($storage)->load($folderUri, $axisProperties));
+        $this->setData('layout', $layout->load($folderUri, $axisProperties));
+        $this->setData('folderUri', tao_helpers_Uri::encode($folderUri));
+        $this->setData('canSaveLayout', $axisProperties !== [] && $this->hasWriteAccess($folderUri));
+        $this->setView('Items/metadataReport.tpl');
+    }
+
+    private function generateMetadataReport(
+        core_kernel_classes_Class $folder,
+        User $user,
+        MetadataReportScope $scope,
+        MetadataReportLayout $layout,
+        SettingsStorageInterface $storage
+    ): void {
+        if (!$this->getServiceLocator()->get(PermissionChecker::class)->hasReadAccess($folder->getUri(), $user)) {
+            throw new common_exception_Unauthorized();
+        }
+        $this->validateCsrf();
+        $axisProperties = $scope->getAxisProperties($folder);
+        $rows = $this->getPostParameter('rows');
+        $columns = $this->getPostParameter('columns', '');
+        $layout->validateSelection($axisProperties, $rows, $columns);
+        $axes = [$rows => $axisProperties[$rows]];
+        if ($columns !== '') {
+            $axes[$columns] = $axisProperties[$columns];
+        }
+
+        try {
+            $report = $this->getPsrContainer()->get(MetadataReportActual::class);
+            if (!$report->isAvailable()) {
+                $this->setErrorJsonResponse(__('Advanced Search must be enabled to generate this report.'), 0, [], 503);
+
+                return;
+            }
+
+            $items = $scope->getItemUriSet($folder, $user);
+            $plans = $this->metadataReportTargets($storage)->load($folder->getUri(), $axes);
+            $result = $report->count($folder, $items, $axes, $plans);
+        } catch (common_exception_Unauthorized $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            $this->logError('Metadata report could not be generated: ' . $exception->getMessage());
+            $this->setErrorJsonResponse(
+                __('Unable to generate the report. Try again shortly.'),
+                0,
+                [],
+                503
+            );
+
+            return;
+        }
+
+        $this->setSuccessJsonResponse($result);
+    }
+
+    private function metadataReportTargets(SettingsStorageInterface $storage): MetadataReportTargets
+    {
+        return new MetadataReportTargets($storage, $this->getServiceLocator()->get(ValueCollectionService::SERVICE_ID));
     }
 
     /**

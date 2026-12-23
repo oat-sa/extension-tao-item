@@ -13,7 +13,7 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ * Foundation, Inc., 31 Milk St # 960789 Boston, MA 02196 USA.
  *
  * Copyright (c) 2002-2008 (original work) Public Research Centre Henri Tudor & University of Luxembourg
  *                         (under the project TAO & TAO2);
@@ -27,6 +27,8 @@
 use oat\tao\model\user\TaoRoles;
 use oat\taoBackOffice\controller\Lists;
 use oat\taoItems\model\Form\ServiceProvider\FormServiceProvider;
+use oat\taoItems\model\report\MetadataReportMiddlewareConfig;
+use oat\taoItems\model\report\MetadataReportServiceProvider;
 use oat\taoItems\model\search\ItemClassListServiceProvider;
 use oat\taoItems\model\Translation\ServiceProvider\TranslationServiceProvider;
 use oat\taoItems\model\user\TaoItemsRoles;
@@ -134,6 +136,11 @@ return [
             AccessRule::GRANT,
             TaoItemsRoles::ITEM_CLASS_NAVIGATOR,
             ['ext' => 'taoItems', 'mod' => 'Items', 'act' => 'editClassLabel'],
+        ],
+        [
+            AccessRule::GRANT,
+            TaoItemsRoles::ITEM_CLASS_NAVIGATOR,
+            ['ext' => 'taoItems', 'mod' => 'Items', 'act' => 'metadataReport'],
         ],
         [
             AccessRule::GRANT,
@@ -300,5 +307,9 @@ return [
         FormServiceProvider::class,
         FrontendActionServiceProvider::class,
         MediaAssetServiceProvider::class,
+        MetadataReportServiceProvider::class,
+    ],
+    'middlewares' => [
+        MetadataReportMiddlewareConfig::class,
     ],
 ];
