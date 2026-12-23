@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: tao-open-source\n"
-"PO-Revision-Date: 2026-11-10 16:44\n"
+"PO-Revision-Date: 2026-12-09 02:59\n"
 "Last-Translator: TAO Translation Team <translation@tao.lu>\n"
 "MIME-Version: 1.0\n"
 "Language: ro\n"
@@ -64,6 +64,9 @@ msgstr "Sunteţi sigur că doriţi să ştergeţi clasa %s şi tot conţinutul a
 
 msgid "Are you sure you want to delete the item %s?"
 msgstr "Sunteţi sigur că doriţi să ştergeţi elementul %s?"
+
+msgid "Asset search is temporarily unavailable. Please try again."
+msgstr "Căutarea de active este temporar indisponibilă. Vă rugăm să încercați din nou."
 
 #, tao-public
 msgid "Authoring"
@@ -324,6 +327,9 @@ msgstr "Comentariul nu a fost salvat."
 msgid "The comment was not updated."
 msgstr "Comentariul nu a fost actualizat."
 
+msgid "The file usage cannot be verified right now. Nothing was deleted, please try again."
+msgstr "Utilizarea fișierului nu poate fi verificată acum. Nimic nu a fost șters, încercați din nou."
+
 msgid "The file you tried to upload is not valid"
 msgstr "Fișierul pe care ai încercat să-l încarci nu este valid"
 
@@ -338,6 +344,9 @@ msgstr "Proprietatea este expusă la adăugarea categoriei.&#13Eliminați expozi
 
 msgid "The value \"%s\" cannot be used as an automatic test category."
 msgstr "Valoarea \"%s\" nu poate fi folosită ca o categorie de testare automată."
+
+msgid "This file is used in %d item(s) and cannot be deleted. Remove it from those items first."
+msgstr "Acest fișier este folosit în %d element(e) și nu poate fi șters(e). Mai întâi, ștergeți-l din acele articole."
 
 msgid "This preview may be scaled to fit your screen. The final rendering may differ."
 msgstr "Această previzualizare poate fi scalată pentru a se potrivi ecranului. Redarea finală poate fi diferită."
