@@ -34,13 +34,21 @@ class ItemUpdatedEvent implements Event, JsonSerializable
      */
     private $data;
 
+    private bool $persistedEdit = false;
+
     /**
      * @param String $itemUri
      */
-    public function __construct($itemUri, $data = null)
+    public function __construct($itemUri, $data = null, bool $persistedEdit = false)
     {
         $this->itemUri = $itemUri;
         $this->data = $data;
+        $this->persistedEdit = $persistedEdit;
+    }
+
+    public function isPersistedEdit(): bool
+    {
+        return $this->persistedEdit;
     }
 
 
