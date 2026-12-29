@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: tao-open-source\n"
-"PO-Revision-Date: 2026-12-09 03:00\n"
+"PO-Revision-Date: 2026-12-29 08:52\n"
 "Last-Translator: TAO Translation Team <translation@tao.lu>\n"
 "MIME-Version: 1.0\n"
 "Language: ja\n"
@@ -62,7 +62,7 @@ msgid "Are you sure you want to delete the item %s?"
 msgstr "本当に %s を削除してもよろしいですか？"
 
 msgid "Asset search is temporarily unavailable. Please try again."
-msgstr "アセット検索は一時的に利用できません。もう一度やり直してください。"
+msgstr "アセット検索は一時的に利用できません。しばらくしてからもう一度お試しください。"
 
 #, tao-public
 msgid "Authoring"
@@ -324,7 +324,7 @@ msgid "The comment was not updated."
 msgstr "コメントを更新できませんでした。"
 
 msgid "The file usage cannot be verified right now. Nothing was deleted, please try again."
-msgstr "現在ファイルの使用状況を確認できません。何も削除されていません。もう一度やり直してください。"
+msgstr "現在、ファイルの使用状況を確認できません。削除は行われていません。もう一度お試しください。"
 
 msgid "The file you tried to upload is not valid"
 msgstr "アップロードしようとしたファイルは無効です。"
@@ -342,7 +342,7 @@ msgid "The value \"%s\" cannot be used as an automatic test category."
 msgstr "値： \"%s\" は自動テストカテゴリとして使用できません。"
 
 msgid "This file is used in %d item(s) and cannot be deleted. Remove it from those items first."
-msgstr "このファイルは %d アイテムで使用されているため、削除できません。最初に削除してください。"
+msgstr "このファイルは%d件のアイテムで使用されているため削除できません。先にそれらのアイテムから削除してください。"
 
 msgid "This preview may be scaled to fit your screen. The final rendering may differ."
 msgstr "プレビューはスクリーンに合わせてサイズが変更されている可能性があります。最終的にレンダリングは異なる場合があります。"
